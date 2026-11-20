@@ -4,11 +4,63 @@
  */
 export type AnalysisMode = "market" | "brand";
 
+/**
+ * What the brand-mode run tracks. "brand" matches a name in the answer text (as before); the others match a
+ * web address wherever it appears in the answer - a whole site ("rootDomain", subdomains included), one host
+ * only ("subdomain"), a section of a site ("subfolder"), or one page ("exactUrl").
+ */
+export type SubjectType = "brand" | "rootDomain" | "subdomain" | "subfolder" | "exactUrl";
+export const SUBJECT_TYPES: SubjectType[] = ["brand", "rootDomain", "subdomain", "subfolder", "exactUrl"];
+
+export const SUBJECT_TYPE_LABEL: Record<SubjectType, string> = {
+  brand: "Brand name",
+  rootDomain: "Root domain",
+  subdomain: "Sub-domain",
+  subfolder: "Sub-folder",
+  exactUrl: "Exact URL",
+};
+
+/** Per subject type: the value field's label, its placeholder, and the aliases field's label/placeholder. */
+export const SUBJECT_FIELD: Record<SubjectType, { label: string; placeholder: string; aliasLabel: string; aliasPlaceholder: string }> = {
+  brand: {
+    label: "Your brand name",
+    placeholder: "e.g. Danpal Australia",
+    aliasLabel: "Brand aliases",
+    aliasPlaceholder: "comma-separated, e.g. Danpal, Danpalon",
+  },
+  rootDomain: {
+    label: "Root domain",
+    placeholder: "e.g. danpal.com.au",
+    aliasLabel: "Other domains that also count",
+    aliasPlaceholder: "comma-separated, e.g. danpal.com",
+  },
+  subdomain: {
+    label: "Sub-domain",
+    placeholder: "e.g. shop.danpal.com.au",
+    aliasLabel: "Other sub-domains that also count",
+    aliasPlaceholder: "comma-separated, e.g. blog.danpal.com.au",
+  },
+  subfolder: {
+    label: "Sub-folder",
+    placeholder: "e.g. danpal.com.au/products",
+    aliasLabel: "Other sub-folders that also count",
+    aliasPlaceholder: "comma-separated, e.g. danpal.com.au/blog",
+  },
+  exactUrl: {
+    label: "Exact URL",
+    placeholder: "e.g. danpal.com.au/products/polycarbonate-panels",
+    aliasLabel: "Other URLs that also count",
+    aliasPlaceholder: "comma-separated, full page URLs",
+  },
+};
+
 export interface AnalyzeRequestBody {
   mode?: AnalysisMode;
   seedPrompt: string;
-  /** Required in brand mode only. */
+  /** Required in brand mode only: the brand name, or the web address to track (see subjectType). */
   brand?: string;
+  /** What `brand` means. Absent = "brand" (a name), for backward compatibility. */
+  subjectType?: SubjectType;
   brandAliases?: string;
   competitors?: string;
   /** Total prompts for the run, split evenly across the locations. */
@@ -49,6 +101,8 @@ export interface AnalysisSummary {
   completed: number;
   failed: number;
   brand: string;
+  /** What the "brand" value means, so the UI can label the metrics (name vs domain vs URL...). */
+  subjectType: SubjectType;
   brandMentionCount: number;
   brandTotalOccurrences: number;
   brandMentionRate: number;
