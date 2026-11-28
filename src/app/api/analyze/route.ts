@@ -11,6 +11,7 @@ import { runWithConcurrency } from "@/lib/concurrency";
 import { buildSummary } from "@/lib/summary";
 import { buildLeaderboard, findBrandRank, indexMentions } from "@/lib/leaderboard";
 import { fetchLocalResults, isSerpConfigured, mockLocalResults } from "@/lib/serpapi";
+import { fetchAiOverview, mockAiOverview, serpConfigured } from "@/lib/aiOverview";
 import { compareAiAndSerp } from "@/lib/compare";
 import { cleanLocations, regionalPrompt, splitCount } from "@/lib/locations";
 import type {
@@ -180,7 +181,20 @@ export async function POST(req: NextRequest) {
               for (const name of competitors) {
                 competitorCounts[name] = countMentions(response, name);
               }
-              return { index, prompt, response, brandMentioned: brandCount > 0, brandCount, competitorCounts, location };
+              // Second engine: Google AI Overview (brand mode only), when a SerpApi key is available or in mock mode.
+              let aiOverview: PromptResult["aiOverview"];
+              if (subject && (mock || serpConfigured(serpApiKey))) {
+                try {
+                  const ov = mock ? mockAiOverview(prompt, brand, competitors, index) : await fetchAiOverview(prompt, { serpApiKey });
+                  const ovBrand = countSubjectMentions(ov.text, subject);
+                  const ovComp: Record<string, number> = {};
+                  for (const name of competitors) ovComp[name] = countMentions(ov.text, name);
+                  aiOverview = { present: ov.present, text: ov.text, brandMentioned: ovBrand > 0, brandCount: ovBrand, competitorCounts: ovComp, sources: ov.sources };
+                } catch {
+                  // AI Overview failed for this prompt (e.g. a SerpApi error); the run keeps the ChatGPT answer.
+                }
+              }
+              return { index, prompt, response, brandMentioned: brandCount > 0, brandCount, competitorCounts, location, aiOverview };
             } catch (err) {
               if (err instanceof BudgetExceeded) {
                 budgetHit = true;

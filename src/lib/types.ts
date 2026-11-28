@@ -77,6 +77,18 @@ export interface AnalyzeRequestBody {
   serpApiKey?: string;
 }
 
+/** The Google AI Overview answer for a prompt (second engine, via SerpApi). Absent when no SerpApi key is used. */
+export interface AiOverviewAnswer {
+  /** Whether Google returned an AI Overview for this prompt at all. */
+  present: boolean;
+  text: string;
+  brandMentioned: boolean;
+  brandCount: number;
+  competitorCounts: Record<string, number>;
+  /** Sites the overview cited, for "Where AI gets its answers". */
+  sources: Array<{ domain: string; url: string; title: string | null }>;
+}
+
 export interface PromptResult {
   index: number;
   prompt: string;
@@ -86,6 +98,8 @@ export interface PromptResult {
   competitorCounts: Record<string, number>;
   /** The location this prompt was generated for ("" when the run isn't split by location). */
   location: string;
+  /** Google AI Overview answer for the same prompt (brand mode + SerpApi only). */
+  aiOverview?: AiOverviewAnswer;
   error?: string;
 }
 

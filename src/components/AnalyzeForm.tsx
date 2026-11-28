@@ -8,7 +8,7 @@ import { CostEstimate } from "@/components/chatgpt/CostEstimate";
 import { keyFingerprint, type MentionsSettingsView } from "@/components/chatgpt/settings";
 import { LOCATION_PLACEHOLDER, regionalPrompt, splitCount } from "@/lib/locations";
 import { LocationsInput, addLocations } from "@/components/LocationsInput";
-import { Segmented, Switch } from "@/components/tracking/ui";
+import { Switch } from "@/components/tracking/ui";
 
 interface AnalyzeFormProps {
   running: boolean;
@@ -39,18 +39,9 @@ const inputStyle: React.CSSProperties = {
   borderColor: "var(--border-hairline)",
 };
 
-const MODE_OPTIONS: Array<{ value: AnalysisMode; label: string }> = [
-  { value: "market", label: "Regional market" },
-  { value: "brand", label: "Brand awareness" },
-];
-
-const MODE_DESCRIPTION: Record<AnalysisMode, string> = {
-  market: "Find which businesses ChatGPT recommends most in each location - no brand needed.",
-  brand: "Measure how often your brand gets recommended, overall and in each location.",
-};
-
 export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings }: AnalyzeFormProps) {
-  const [mode, setMode] = useState<AnalysisMode>("brand");
+  // Proposal Pitching is always brand mode (a target brand + the pitch report); the old Regional market mode is gone.
+  const mode: AnalysisMode = "brand";
   const [seedPrompt, setSeedPrompt] = useState("Top beachfront hotel");
   const [locations, setLocations] = useState<string[]>(["Da Nang"]);
   const [locationDraft, setLocationDraft] = useState("");
@@ -182,12 +173,6 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       className="flex flex-col gap-4 rounded-lg border p-4"
       style={{ borderColor: "var(--border-hairline)", background: "var(--surface-1)" }}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <Segmented value={mode} options={MODE_OPTIONS} onChange={setMode} ariaLabel="Analysis mode" />
-        <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-          {MODE_DESCRIPTION[mode]}
-        </span>
-      </div>
 
       <div
         className="flex flex-col gap-3 rounded-lg border p-3"

@@ -1,7 +1,7 @@
-import { matchesBrand } from "../mentions";
+import { countMentions, matchesBrand } from "../mentions";
 import type { AnalysisSummary, Leaderboard, LeaderboardEntry, PromptResult, SubjectType } from "../types";
 import { computeMetrics, type AnswerRow, type BrandInfo, type PitchMetrics } from "./metrics";
-import type { Agency } from "./shared";
+import type { Agency, Engine } from "./shared";
 import type { Insight, PitchDetail } from "./types";
 
 /**
@@ -89,22 +89,39 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
     ...competitors.map((e) => ({ name: e.name, domain: null as string | null, isTarget: false })),
   ];
 
-  const answers: AnswerRow[] = ordered.map((r) => ({
-    idx: pos.get(r.index)!,
-    engine: "chatgpt",
-    status: "done",
-    answer: { hasAnswer: true, text: "", entities: [], sources: [] },
-  }));
+  const answers: AnswerRow[] = [];
   const mentions: Record<string, string[]> = {};
-  const add = (idx: number, name: string) => {
-    const k = `${idx}:chatgpt`;
+  const add = (idx: number, engine: Engine, name: string) => {
+    const k = `${idx}:${engine}`;
     (mentions[k] ??= []).push(name);
   };
-  for (const r of ordered) if (r.brandCount > 0) add(pos.get(r.index)!, brand);
+  for (const r of ordered) {
+    const idx = pos.get(r.index)!;
+    // ChatGPT engine: always asked. The client is tracked by subject match; competitors by the leaderboard below.
+    answers.push({ idx, engine: "chatgpt", status: "done", answer: { hasAnswer: true, text: "", entities: [], sources: [] } });
+    if (r.brandCount > 0) add(idx, "chatgpt", brand);
+    // Google AI Overview engine: only when it was fetched (SerpApi). Scan its text for every named brand.
+    const ov = r.aiOverview;
+    if (ov) {
+      answers.push({ idx, engine: "google_ai", status: "done", answer: { hasAnswer: ov.present, text: "", entities: [], sources: ov.sources } });
+      if (ov.present) {
+        if (ov.brandCount > 0) add(idx, "google_ai", brand);
+        for (const e of competitors) if (countMentions(ov.text, e.name) > 0) add(idx, "google_ai", e.name);
+      }
+    }
+  }
   for (const e of competitors) for (const gi of e.mentionedInIndexes) {
     const p = pos.get(gi);
-    if (p !== undefined) add(p, e.name);
+    if (p !== undefined) add(p, "chatgpt", e.name);
   }
+
+  // "Where AI gets its answers": how many overview answers cite each site.
+  const srcCount = new Map<string, number>();
+  for (const r of ordered) {
+    const domains = new Set((r.aiOverview?.sources ?? []).map((s) => s.domain).filter(Boolean));
+    for (const d of domains) srcCount.set(d, (srcCount.get(d) ?? 0) + 1);
+  }
+  const topSources = [...srcCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([domain, count]) => ({ domain, count }));
 
   const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: clientDomain(input) ?? "" });
   const finishedAt = (input.startedAt && Date.parse(input.startedAt)) || Date.now();
@@ -119,6 +136,6 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
       countries: input.locations.length ? input.locations : [],
       languages: ["en"],
     },
-    report: { metrics, insight: buildInsight(metrics, brand), topSources: [], finishedAt },
+    report: { metrics, insight: buildInsight(metrics, brand), topSources, finishedAt },
   };
 }
