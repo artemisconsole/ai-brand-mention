@@ -14,6 +14,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (pathname === MVP_PATH || pathname.startsWith(`${MVP_PATH}/`)) return NextResponse.next();
 
+  // Never redirect static files (fonts, images, etc. served from /public). They have a file extension in the
+  // last path segment; page routes don't. Redirecting them would hand back HTML instead of the asset — which
+  // breaks, for example, the PDF export fetching /fonts/*.ttf at runtime.
+  if (/\.[^/]+$/.test(pathname)) return NextResponse.next();
+
   const url = request.nextUrl.clone();
   url.pathname = MVP_PATH;
   url.search = "";
