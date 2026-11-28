@@ -3,21 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { TABS, type Tab } from "@/lib/tabs";
 
-export const TABS = [
-  { href: "/google-search-tracking", label: "Google Search Tracking", wide: true },
-  { href: "/brand-mentions", label: "Brand Mentions", wide: true },
-  { href: "/se-ranking", label: "SE Ranking", wide: true },
-  { href: "/chatgpt-mentions", label: "ChatGPT Mentions", wide: false },
-  { href: "/google-maps-reviews", label: "Google Maps Reviews", wide: true },
-  { href: "/images", label: "Images", wide: true },
-  { href: "/articles", label: "Articles", wide: true },
-] as const;
-
-/** Header + tab bar shared by every section; each tab is its own URL so it can be bookmarked. */
-export function AppShell({ children }: { children: ReactNode }) {
+/** Header + tab bar shared by every section; each tab is its own URL so it can be bookmarked.
+ * `tabs` is supplied by the server layout so production mode can show the MVP tab only. */
+export function AppShell({ children, tabs = TABS }: { children: ReactNode; tabs?: readonly Tab[] }) {
   const pathname = usePathname();
-  const active = TABS.find((t) => pathname.startsWith(t.href)) ?? TABS[0];
+  const list = tabs.length > 0 ? tabs : TABS;
+  const active = list.find((t) => pathname.startsWith(t.href)) ?? list[0];
 
   return (
     <div className={`mx-auto flex w-full flex-1 flex-col gap-6 px-4 py-10 sm:px-6 ${active.wide ? "max-w-[1440px]" : "max-w-6xl"}`}>
@@ -26,7 +19,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           AI Brand Mention Tracker
         </h1>
         <nav className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: "var(--gridline)" }} aria-label="Sections">
-          {TABS.map((t) => {
+          {list.map((t) => {
             const current = t.href === active.href;
             return (
               <Link
