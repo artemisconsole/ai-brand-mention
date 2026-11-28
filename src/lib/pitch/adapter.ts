@@ -1,0 +1,124 @@
+import { matchesBrand } from "../mentions";
+import type { AnalysisSummary, Leaderboard, LeaderboardEntry, PromptResult, SubjectType } from "../types";
+import { computeMetrics, type AnswerRow, type BrandInfo, type PitchMetrics } from "./metrics";
+import type { Agency } from "./shared";
+import type { Insight, PitchDetail } from "./types";
+
+/**
+ * Turns one ChatGPT Mentions brand-mode run into the pitch report's data. It builds the answers/mentions the
+ * seo-console metrics expect (one engine, ChatGPT) and reuses their exact computeMetrics, so every figure matches
+ * the agency's pitch. The second engine (Google AI Overview) and citations arrive with the SpySERP phase.
+ */
+export interface PitchInput {
+  brand: string;
+  brandTerms: string[];
+  subjectType: SubjectType;
+  locations: string[];
+  startedAt: string;
+  model: string;
+  summary: AnalysisSummary;
+  leaderboard: Leaderboard | null;
+  results: PromptResult[];
+}
+
+/** For a domain/URL subject, the host (so the report shows the site's favicon); for a brand name, null. */
+function clientDomain(input: PitchInput): string | null {
+  if (input.subjectType === "brand") return null;
+  const raw = input.brand.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+  const host = raw.split(/[/?#]/)[0];
+  return host && host.includes(".") ? host.toLowerCase() : null;
+}
+
+const asPct = (v: number) => `${Math.round(v * 100)}%`;
+const quote = (s: string) => `“${s}”`;
+function proseList(items: string[]): string {
+  if (items.length === 0) return "";
+  if (items.length === 1) return items[0];
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** Rule-based takeaway + three opportunities, in the pitch's plain voice (no invented figures). */
+function buildInsight(m: PitchMetrics, brand: string): Insight {
+  const rivals = m.brands.filter((b) => !b.isTarget);
+  const leader = rivals[0] ?? null;
+  const gapNames = Array.from(new Set(m.gaps.flatMap((g) => g.named.map((n) => n.name)))).slice(0, 3);
+
+  let insight: string;
+  if (m.target.mentions === 0) {
+    insight = leader
+      ? `${brand} is not named in any answer, while ${leader.name} is named in ${asPct(leader.visibility)}. Every tracked prompt is an opening to earn a first mention.`
+      : `${brand} is not named in any answer.`;
+  } else if (m.targetRank === 1) {
+    insight = leader
+      ? `${brand} leads on AI visibility (${asPct(m.target.visibility)}), ahead of ${leader.name} (${asPct(leader.visibility)}), but it is still absent from ${m.gaps.length} prompt${m.gaps.length === 1 ? "" : "s"}.`
+      : `${brand} leads on AI visibility at ${asPct(m.target.visibility)}.`;
+  } else {
+    insight = `${brand} ranks #${m.targetRank} of ${m.brands.length} at ${asPct(m.target.visibility)} visibility${leader ? `, behind ${leader.name} (${asPct(leader.visibility)})` : ""}${gapNames.length ? `, and is absent from prompts where ${proseList(gapNames)} are named instead` : ""}.`;
+  }
+
+  const opportunities: string[] = [];
+  if (m.gaps.length) {
+    const examples = m.gaps.slice(0, 2).map((g) => quote(g.prompt));
+    opportunities.push(
+      `Publish pages that answer the ${m.gaps.length} prompt${m.gaps.length === 1 ? "" : "s"} where ${brand} is absent — e.g. ${proseList(examples)}${gapNames.length ? ` — covering what ${proseList(gapNames)} are named for.` : "."}`
+    );
+  }
+  if (leader && m.targetRank !== 1) {
+    opportunities.push(`Close the visibility gap with ${leader.name} (${asPct(leader.visibility)}); ${brand} is at ${asPct(m.target.visibility)}.`);
+  }
+  opportunities.push(`Earn mentions on the third-party sites these AI answers cite most, and add structured data so engines can quote your facts directly.`);
+
+  return { insight, opportunities: opportunities.slice(0, 3) };
+}
+
+export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail | null {
+  const brand = input.brand.trim();
+  if (!brand || !input.leaderboard) return null;
+
+  const ordered = input.results.filter((r) => !r.error && r.response.trim()).sort((a, b) => a.index - b.index);
+  if (!ordered.length) return null;
+  const pos = new Map<number, number>();
+  ordered.forEach((r, i) => pos.set(r.index, i));
+  const prompts = ordered.map((r) => r.prompt);
+
+  // Competitors are the named businesses that aren't the client; the client is tracked by subject match.
+  const src: LeaderboardEntry[] = input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands;
+  const competitors = src.filter((e) => !matchesBrand(e.name, input.brandTerms) && !matchesBrand(e.brand, input.brandTerms));
+  const brands: BrandInfo[] = [
+    { name: brand, domain: clientDomain(input), isTarget: true },
+    ...competitors.map((e) => ({ name: e.name, domain: null as string | null, isTarget: false })),
+  ];
+
+  const answers: AnswerRow[] = ordered.map((r) => ({
+    idx: pos.get(r.index)!,
+    engine: "chatgpt",
+    status: "done",
+    answer: { hasAnswer: true, text: "", entities: [], sources: [] },
+  }));
+  const mentions: Record<string, string[]> = {};
+  const add = (idx: number, name: string) => {
+    const k = `${idx}:chatgpt`;
+    (mentions[k] ??= []).push(name);
+  };
+  for (const r of ordered) if (r.brandCount > 0) add(pos.get(r.index)!, brand);
+  for (const e of competitors) for (const gi of e.mentionedInIndexes) {
+    const p = pos.get(gi);
+    if (p !== undefined) add(p, e.name);
+  }
+
+  const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: clientDomain(input) ?? "" });
+  const finishedAt = (input.startedAt && Date.parse(input.startedAt)) || Date.now();
+
+  return {
+    brandName: brand,
+    domain: clientDomain(input),
+    agency,
+    profile: {
+      category: "",
+      market: { location: input.locations[0] ?? "", language: "en" },
+      countries: input.locations.length ? input.locations : [],
+      languages: ["en"],
+    },
+    report: { metrics, insight: buildInsight(metrics, brand), topSources: [], finishedAt },
+  };
+}

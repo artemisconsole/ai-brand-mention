@@ -18,8 +18,7 @@ import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
 import { writeParams } from "@/lib/urlState";
 import { useSearchParams } from "next/navigation";
 import { ExportContext, ExportMenu, type ExportInfo } from "@/components/export/ExportMenu";
-import { downloadGeoReport } from "@/lib/report/download";
-import type { GeoReportInput } from "@/lib/report/geoReport";
+import { ReportLauncher } from "@/components/pitch/ReportLauncher";
 import {
   leaderboardSection,
   mentionRateSection,
@@ -339,23 +338,18 @@ export function ChatGptTab() {
           </h3>
           <div className="flex items-center gap-2">
             {brandMode && state.leaderboard ? (
-              <GeoReportButton
-                build={() => {
-                  if (!summary) throw new Error("No completed run to report.");
-                  return {
-                    brand: state.brand,
-                    brandTerms: state.brandTerms,
-                    subjectType: state.subjectType,
-                    prompt: state.prompt,
-                    locations: state.locations,
-                    startedAt: state.startedAt,
-                    model: summary.model,
-                    summary,
-                    leaderboard: state.leaderboard,
-                    results: state.results,
-                  };
+              <ReportLauncher
+                input={{
+                  brand: state.brand,
+                  brandTerms: state.brandTerms,
+                  subjectType: state.subjectType,
+                  locations: state.locations,
+                  startedAt: state.startedAt,
+                  model: summary.model,
+                  summary,
+                  leaderboard: state.leaderboard,
+                  results: state.results,
                 }}
-                fileStem={`${exportInfo.fileStem} - AI visibility`}
               />
             ) : null}
             <ExportMenu
@@ -488,39 +482,3 @@ export function ChatGptTab() {
   );
 }
 
-/** Primary action in brand mode: builds and downloads the Executive AI visibility PDF for the run. */
-function GeoReportButton({ build, fileStem }: { build: () => GeoReportInput; fileStem: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <span className="relative inline-flex items-center">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            await downloadGeoReport(build(), fileStem);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Report failed");
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-        style={{ background: "var(--series-1)" }}
-      >
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-          <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" />
-        </svg>
-        {busy ? "Preparing..." : "Download report (PDF)"}
-      </button>
-      {error ? (
-        <span className="absolute right-0 top-full mt-1 whitespace-nowrap text-xs" style={{ color: "var(--status-critical)" }}>
-          {error}
-        </span>
-      ) : null}
-    </span>
-  );
-}
