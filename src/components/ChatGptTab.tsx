@@ -13,6 +13,8 @@ import { RegionMatrix } from "@/components/RegionMatrix";
 import { Segmented } from "@/components/tracking/ui";
 import { SettingsView } from "@/components/chatgpt/SettingsView";
 import { UsageView } from "@/components/chatgpt/UsageView";
+import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
+import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
 import { writeParams } from "@/lib/urlState";
@@ -113,6 +115,9 @@ const initialState: RunState = {
 
 export function ChatGptTab() {
   const [state, setState] = useState<RunState>(initialState);
+  // API keys are entered in Settings and kept for the session only (never persisted); each run includes them.
+  const [openaiApiKey, setOpenaiApiKey] = useState("");
+  const [serpApiKey, setSerpApiKey] = useState("");
   const [serpLocation, setSerpLocation] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   // Read through useSearchParams (not window) so the server render and the first client render agree.
@@ -297,12 +302,22 @@ export function ChatGptTab() {
         </div>
       </header>
 
-      {view === "usage" ? <UsageView settings={settings} onOpenSettings={() => setView("settings")} /> : null}
-      {view === "settings" ? <SettingsView settings={settings} save={save} /> : null}
+      {view === "usage" ? (
+        <div className="flex flex-col gap-4">
+          <UsageView settings={settings} onOpenSettings={() => setView("settings")} />
+          <SerpUsagePanel />
+        </div>
+      ) : null}
+      {view === "settings" ? (
+        <div className="flex flex-col gap-4">
+          <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} serverKey={Boolean(settings?.serverKey)} />
+          <SettingsView settings={settings} save={save} />
+        </div>
+      ) : null}
 
       <ExportContext.Provider value={exportInfo}>
       <div className={view === "run" ? "flex flex-col gap-6" : "hidden"}>
-      <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} />
+      <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} />
 
       {state.error ? (
         <div

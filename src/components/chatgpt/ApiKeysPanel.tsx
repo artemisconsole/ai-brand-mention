@@ -1,0 +1,128 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Panel } from "@/components/tracking/ui";
+
+const inputStyle: React.CSSProperties = { background: "var(--surface-1)", color: "var(--text-primary)", borderColor: "var(--border-hairline)" };
+
+type KeyStatus = { state: "idle" | "checking" | "ok" | "bad"; msg?: string };
+
+function KeyStatusLine({ status }: { status: KeyStatus }) {
+  if (status.state === "idle") return null;
+  const color = status.state === "bad" ? "var(--status-critical)" : status.state === "ok" ? "#1BAF7A" : "var(--text-muted)";
+  const mark = status.state === "ok" ? "✓ " : status.state === "bad" ? "✗ " : "";
+  return (
+    <p className="text-xs" style={{ color }}>
+      {status.state === "checking" ? "Checking…" : `${mark}${status.msg ?? ""}`}
+    </p>
+  );
+}
+
+/**
+ * The run's API keys, entered in Settings. Kept in app state for the session only (cleared on reload) and sent with
+ * each run; the key itself is never stored server-side. On entry each key is validated: the OpenAI key for validity,
+ * the SerpApi key for how many searches it has left.
+ */
+export function ApiKeysPanel({
+  openaiApiKey,
+  setOpenaiApiKey,
+  serpApiKey,
+  setSerpApiKey,
+  serverKey,
+}: {
+  openaiApiKey: string;
+  setOpenaiApiKey: (v: string) => void;
+  serpApiKey: string;
+  setSerpApiKey: (v: string) => void;
+  serverKey: boolean;
+}) {
+  const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
+  const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
+
+  useEffect(() => {
+    const key = openaiApiKey.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      if (!key) return setOpenaiCheck({ state: "idle" });
+      setOpenaiCheck({ state: "checking" });
+      try {
+        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ openaiKey: key }), signal: ctrl.signal });
+        const data = await res.json();
+        setOpenaiCheck(data.openai?.ok ? { state: "ok", msg: "Valid OpenAI key" } : { state: "bad", msg: data.openai?.error ?? "Invalid key" });
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setOpenaiCheck({ state: "bad", msg: "Couldn't check key" });
+      }
+    }, key ? 700 : 0);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [openaiApiKey]);
+
+  useEffect(() => {
+    const key = serpApiKey.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      if (!key) return setSerpCheck({ state: "idle" });
+      setSerpCheck({ state: "checking" });
+      try {
+        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serpApiKey: key }), signal: ctrl.signal });
+        const s = (await res.json()).serpapi;
+        if (s?.ok) {
+          const left = typeof s.searchesLeft === "number" ? `${s.searchesLeft.toLocaleString("en-US")} searches left` : "valid key";
+          setSerpCheck({ state: "ok", msg: s.plan ? `${left} · ${s.plan}` : left });
+        } else {
+          setSerpCheck({ state: "bad", msg: s?.error ?? "Invalid key" });
+        }
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setSerpCheck({ state: "bad", msg: "Couldn't check key" });
+      }
+    }, key ? 700 : 0);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [serpApiKey]);
+
+  return (
+    <Panel title="Your API keys" subtitle="kept in your browser for this session only, sent with each run, never stored">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="openaiApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+            OpenAI API key <span style={{ color: "var(--text-muted)" }}>(for ChatGPT answers)</span>
+          </label>
+          <input
+            id="openaiApiKey"
+            type="password"
+            autoComplete="off"
+            value={openaiApiKey}
+            onChange={(e) => setOpenaiApiKey(e.target.value)}
+            placeholder={serverKey ? "sk-... (empty: uses the server's key)" : "sk-... (empty: simulated answers)"}
+            className="rounded border px-3 py-2 text-sm outline-none"
+            style={inputStyle}
+          />
+          <KeyStatusLine status={openaiCheck} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="serpApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+            SerpApi key <span style={{ color: "var(--text-muted)" }}>(for Google AI Overview)</span>
+          </label>
+          <input
+            id="serpApiKey"
+            type="password"
+            autoComplete="off"
+            value={serpApiKey}
+            onChange={(e) => setSerpApiKey(e.target.value)}
+            placeholder="empty: Google AI Overview is skipped"
+            className="rounded border px-3 py-2 text-sm outline-none"
+            style={inputStyle}
+          />
+          <KeyStatusLine status={serpCheck} />
+        </div>
+      </div>
+      <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+        The key itself is never stored &ndash; only a fingerprint and its last 4 characters, so usage can be tracked against its limit. Cleared when you reload the page.
+      </p>
+    </Panel>
+  );
+}

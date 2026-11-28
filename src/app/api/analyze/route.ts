@@ -12,6 +12,7 @@ import { buildSummary } from "@/lib/summary";
 import { buildLeaderboard, findBrandRank, indexMentions } from "@/lib/leaderboard";
 import { fetchLocalResults, isSerpConfigured, mockLocalResults } from "@/lib/serpapi";
 import { fetchAiOverview, mockAiOverview, serpConfigured } from "@/lib/aiOverview";
+import { recordSerpSearches } from "@/lib/serp/usage";
 import { compareAiAndSerp } from "@/lib/compare";
 import { cleanLocations, regionalPrompt, splitCount } from "@/lib/locations";
 import type {
@@ -95,6 +96,7 @@ export async function POST(req: NextRequest) {
       const estimateUsd = estimateRun(model, total, segments.length).totalUsd;
       let meter: UsageMeter | null = null;
       let budgetHit = false;
+      let serpCreditsUsed = 0;
       const mockKey = identifyKey(openaiApiKey);
       const sendCost = (final: boolean) =>
         send({
@@ -186,6 +188,7 @@ export async function POST(req: NextRequest) {
               if (subject && (mock || serpConfigured(serpApiKey))) {
                 try {
                   const ov = mock ? mockAiOverview(prompt, brand, competitors, index) : await fetchAiOverview(prompt, { serpApiKey });
+                  if (!mock) serpCreditsUsed += ov.serpCredits;
                   const ovBrand = countSubjectMentions(ov.text, subject);
                   const ovComp: Record<string, number> = {};
                   for (const name of competitors) ovComp[name] = countMentions(ov.text, name);
@@ -297,6 +300,7 @@ export async function POST(req: NextRequest) {
       } finally {
         // Record the run's usage even when it stopped early.
         if (meter) await meter.flush(meter.run.calls > 0);
+        if (serpCreditsUsed > 0) await recordSerpSearches(serpApiKey, serpCreditsUsed);
         sendCost(true);
         try {
           controller.close();

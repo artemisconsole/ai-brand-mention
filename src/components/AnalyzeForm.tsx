@@ -16,22 +16,12 @@ interface AnalyzeFormProps {
   onStop: () => void;
   settings: MentionsSettingsView | null;
   onOpenSettings: () => void;
+  /** Keys are entered in Settings and held by the parent; the form includes them in each run. */
+  openaiApiKey: string;
+  serpApiKey: string;
 }
 
 const CUSTOM = "custom";
-
-type KeyStatus = { state: "idle" | "checking" | "ok" | "bad"; msg?: string };
-
-function KeyStatusLine({ status }: { status: KeyStatus }) {
-  if (status.state === "idle") return null;
-  const color = status.state === "bad" ? "var(--status-critical)" : status.state === "ok" ? "#1BAF7A" : "var(--text-muted)";
-  const mark = status.state === "ok" ? "✓ " : status.state === "bad" ? "✗ " : "";
-  return (
-    <p className="text-xs" style={{ color }}>
-      {status.state === "checking" ? "Checking…" : `${mark}${status.msg ?? ""}`}
-    </p>
-  );
-}
 
 const inputStyle: React.CSSProperties = {
   background: "var(--surface-1)",
@@ -39,7 +29,7 @@ const inputStyle: React.CSSProperties = {
   borderColor: "var(--border-hairline)",
 };
 
-export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings }: AnalyzeFormProps) {
+export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings, openaiApiKey, serpApiKey }: AnalyzeFormProps) {
   // Proposal Pitching is always brand mode (a target brand + the pitch report); the old Regional market mode is gone.
   const mode: AnalysisMode = "brand";
   const [seedPrompt, setSeedPrompt] = useState("Top beachfront hotel");
@@ -57,13 +47,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
   const [model, setModel] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  // Deliberately plain component state - never written to localStorage, sessionStorage,
-  // or cookies, so these are wiped whenever the page reloads and must be re-entered.
-  const [openaiApiKey, setOpenaiApiKey] = useState("");
-  const [serpApiKey, setSerpApiKey] = useState("");
   const [keyInfo, setKeyInfo] = useState({ id: "server", label: "Server key" });
-  const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
-  const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
 
   // The key's fingerprint (computed here, so the key isn't sent) finds its spend and limit for the estimate.
   useEffect(() => {
@@ -77,54 +61,6 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       cancelled = true;
     };
   }, [openaiApiKey]);
-
-  // Validate the OpenAI key (is it live?) a short moment after typing stops. The key is sent only to our server,
-  // which asks OpenAI; it is never stored (same as a run).
-  useEffect(() => {
-    const key = openaiApiKey.trim();
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      if (!key) return setOpenaiCheck({ state: "idle" });
-      setOpenaiCheck({ state: "checking" });
-      try {
-        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ openaiKey: key }), signal: ctrl.signal });
-        const data = await res.json();
-        setOpenaiCheck(data.openai?.ok ? { state: "ok", msg: "Valid OpenAI key" } : { state: "bad", msg: data.openai?.error ?? "Invalid key" });
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") setOpenaiCheck({ state: "bad", msg: "Couldn't check key" });
-      }
-    }, key ? 700 : 0);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [openaiApiKey]);
-
-  // Validate the SerpApi key and show how many searches it has left.
-  useEffect(() => {
-    const key = serpApiKey.trim();
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      if (!key) return setSerpCheck({ state: "idle" });
-      setSerpCheck({ state: "checking" });
-      try {
-        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serpApiKey: key }), signal: ctrl.signal });
-        const s = (await res.json()).serpapi;
-        if (s?.ok) {
-          const left = typeof s.searchesLeft === "number" ? `${s.searchesLeft.toLocaleString("en-US")} searches left` : "valid key";
-          setSerpCheck({ state: "ok", msg: s.plan ? `${left} · ${s.plan}` : left });
-        } else {
-          setSerpCheck({ state: "bad", msg: s?.error ?? "Invalid key" });
-        }
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") setSerpCheck({ state: "bad", msg: "Couldn't check key" });
-      }
-    }, key ? 700 : 0);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [serpApiKey]);
 
   const defaultModel = settings?.model ?? settings?.serverDefaultModel ?? FALLBACK_MODEL;
   const effectiveModel = model === CUSTOM ? customModel.trim() || defaultModel : model || defaultModel;
@@ -140,7 +76,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
     e.preventDefault();
     if (!seedPrompt.trim()) return;
     if (mode === "brand" && !brand.trim()) {
-      setFormError(`Enter your ${subjectField.label.toLowerCase()}, or switch to Regional market.`);
+      setFormError(`Enter your ${subjectField.label.toLowerCase()} to run the pitch.`);
       return;
     }
     if (usesPlaceholder && effectiveLocations.length === 0) {
@@ -173,57 +109,17 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       className="flex flex-col gap-4 rounded-lg border p-4"
       style={{ borderColor: "var(--border-hairline)", background: "var(--surface-1)" }}
     >
-
-      <div
-        className="flex flex-col gap-3 rounded-lg border p-3"
-        style={{ borderColor: "var(--border-hairline)", background: "var(--page-plane)" }}
-      >
-        <div className="flex flex-col gap-0.5">
-          <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            Your API keys
+      {(!openaiApiKey.trim() && !settings?.serverKey) || !serpApiKey.trim() ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-hairline)", background: "var(--page-plane)", color: "var(--text-secondary)" }}>
+          <span>
+            {!openaiApiKey.trim() && !settings?.serverKey ? "No OpenAI key: answers are simulated. " : ""}
+            {!serpApiKey.trim() ? "No SerpApi key: Google AI Overview is skipped." : ""}
           </span>
-          <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Kept in your browser for this session only and sent with each request. The key itself is never stored -
-            only a fingerprint and its last 4 characters, to track its spend against its daily limit. Cleared when
-            you reload the page.
-          </span>
+          <button type="button" onClick={onOpenSettings} className="font-medium underline" style={{ color: "var(--series-1)" }}>
+            Add keys in Settings
+          </button>
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="openaiApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
-              OpenAI API key <span style={{ color: "var(--text-muted)" }}>(optional)</span>
-            </label>
-            <input
-              id="openaiApiKey"
-              type="password"
-              autoComplete="off"
-              value={openaiApiKey}
-              onChange={(e) => setOpenaiApiKey(e.target.value)}
-              placeholder={settings?.serverKey ? "sk-... (empty: uses the server's key)" : "sk-... (empty: simulated answers)"}
-              className="rounded border px-3 py-2 text-sm outline-none"
-              style={inputStyle}
-            />
-            <KeyStatusLine status={openaiCheck} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="serpApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
-              SerpApi key <span style={{ color: "var(--text-muted)" }}>(optional)</span>
-            </label>
-            <input
-              id="serpApiKey"
-              type="password"
-              autoComplete="off"
-              value={serpApiKey}
-              onChange={(e) => setSerpApiKey(e.target.value)}
-              placeholder="Google AI Overview & local results · we show searches left"
-              className="rounded border px-3 py-2 text-sm outline-none"
-              style={inputStyle}
-            />
-            <KeyStatusLine status={serpCheck} />
-          </div>
-        </div>
-      </div>
-
+      ) : null}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="seedPrompt" className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
