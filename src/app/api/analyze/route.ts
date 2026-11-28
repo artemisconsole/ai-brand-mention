@@ -5,7 +5,8 @@ import { BudgetExceeded, identifyKey, limitFor, readSettings, serverDefaultModel
 import { generateVariations } from "@/lib/variations";
 import { askChatGPT } from "@/lib/execute";
 import { mockChatResponse } from "@/lib/mock";
-import { countMentions, countMentionsAny, splitList } from "@/lib/mentions";
+import { countMentions, splitList } from "@/lib/mentions";
+import { buildSubject, countSubjectMentions } from "@/lib/subjectMatch";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { buildSummary } from "@/lib/summary";
 import { buildLeaderboard, findBrandRank, indexMentions } from "@/lib/leaderboard";
@@ -21,7 +22,9 @@ import type {
   RunCost,
   SerpComparison,
   StreamEvent,
+  SubjectType,
 } from "@/lib/types";
+import { SUBJECT_TYPES, SUBJECT_TYPE_LABEL } from "@/lib/types";
 
 export const maxDuration = 300;
 
@@ -46,10 +49,16 @@ export async function POST(req: NextRequest) {
   const mode: AnalysisMode = body.mode === "brand" ? "brand" : "market";
   const seedPrompt = (body.seedPrompt ?? "").trim();
   const brand = mode === "brand" ? (body.brand ?? "").trim() : "";
+  const subjectType: SubjectType = SUBJECT_TYPES.includes(body.subjectType as SubjectType) ? (body.subjectType as SubjectType) : "brand";
   if (!seedPrompt) return Response.json({ error: "seedPrompt is required" }, { status: 400 });
-  if (mode === "brand" && !brand) return Response.json({ error: "brand is required in brand mode" }, { status: 400 });
+  // The subject is the brand name (matched as text) or a web address (matched wherever it appears in the answer).
+  const subject = mode === "brand" ? buildSubject(subjectType, brand, body.brandAliases) : null;
+  if (mode === "brand" && !subject) {
+    return Response.json({ error: `Enter a valid ${SUBJECT_TYPE_LABEL[subjectType].toLowerCase()} to track, or switch to Regional market.` }, { status: 400 });
+  }
 
-  const brandTerms = brand ? [brand, ...splitList(body.brandAliases)] : [];
+  // Terms used to find the subject in the business leaderboard (name-based), separate from text/URL detection.
+  const rankTerms = subject?.rankTerms ?? [];
   const competitors = mode === "brand" ? splitList(body.competitors) : [];
   const locations = cleanLocations(body.locations);
   // One segment per location; a run without locations is a single unsegmented segment ("").
@@ -166,7 +175,7 @@ export async function POST(req: NextRequest) {
               const response = mock
                 ? mockChatResponse(prompt, brand, competitors, index, location)
                 : await askChatGPT(prompt, model, openaiApiKey, meter ?? undefined);
-              const brandCount = brandTerms.length ? countMentionsAny(response, brandTerms) : 0;
+              const brandCount = subject ? countSubjectMentions(response, subject) : 0;
               const competitorCounts: Record<string, number> = {};
               for (const name of competitors) {
                 competitorCounts[name] = countMentions(response, name);
@@ -201,7 +210,7 @@ export async function POST(req: NextRequest) {
 
         if (aborted) return;
         results.sort((a, b) => a.index - b.index);
-        send({ type: "summary", summary: buildSummary(brand, competitors, results, model, mock, mode, locations) });
+        send({ type: "summary", summary: buildSummary(brand, competitors, results, model, mock, mode, locations, subjectType) });
         if (budgetHit && meter) {
           send({
             type: "error",
@@ -231,13 +240,13 @@ export async function POST(req: NextRequest) {
             leaderboard: regionBoard,
             brandMentionCount,
             brandMentionRate: answered > 0 ? brandMentionCount / answered : 0,
-            brandRank: brandTerms.length ? findBrandRank(regionBoard, brandTerms) : null,
+            brandRank: rankTerms.length ? findBrandRank(regionBoard, rankTerms) : null,
           };
         });
         send({
           type: "leaderboard",
           leaderboard,
-          yourBrandRank: brandTerms.length ? findBrandRank(leaderboard, brandTerms) : null,
+          yourBrandRank: rankTerms.length ? findBrandRank(leaderboard, rankTerms) : null,
           regions,
         });
 

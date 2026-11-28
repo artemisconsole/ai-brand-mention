@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { FALLBACK_MODEL, MENTIONS_MODELS, fmtPrice, modelLabel, modelPrice } from "@/lib/chatgpt/pricing";
-import type { AnalysisMode, AnalyzeRequestBody } from "@/lib/types";
+import type { AnalysisMode, AnalyzeRequestBody, SubjectType } from "@/lib/types";
+import { SUBJECT_TYPES, SUBJECT_TYPE_LABEL, SUBJECT_FIELD } from "@/lib/types";
 import { CostEstimate } from "@/components/chatgpt/CostEstimate";
 import { keyFingerprint, type MentionsSettingsView } from "@/components/chatgpt/settings";
 import { LOCATION_PLACEHOLDER, regionalPrompt, splitCount } from "@/lib/locations";
@@ -42,6 +43,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
   const [locationDraft, setLocationDraft] = useState("");
   const [compareLocal, setCompareLocal] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [subjectType, setSubjectType] = useState<SubjectType>("brand");
   const [brand, setBrand] = useState("");
   const [brandAliases, setBrandAliases] = useState("");
   const [competitors, setCompetitors] = useState("");
@@ -78,12 +80,13 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
   const perLocation = splitCount(variationCount, effectiveLocations.length);
   const usesPlaceholder = seedPrompt.includes(LOCATION_PLACEHOLDER);
   const previews = effectiveLocations.map((loc) => ({ loc, prompt: regionalPrompt(seedPrompt, loc, effectiveLocations) }));
+  const subjectField = SUBJECT_FIELD[subjectType];
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!seedPrompt.trim()) return;
     if (mode === "brand" && !brand.trim()) {
-      setFormError("Enter your brand name, or switch to Regional market.");
+      setFormError(`Enter your ${subjectField.label.toLowerCase()}, or switch to Regional market.`);
       return;
     }
     if (usesPlaceholder && effectiveLocations.length === 0) {
@@ -97,6 +100,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       mode,
       seedPrompt: seedPrompt.trim(),
       brand: mode === "brand" ? brand.trim() : undefined,
+      subjectType: mode === "brand" ? subjectType : undefined,
       brandAliases: mode === "brand" ? brandAliases.trim() || undefined : undefined,
       competitors: mode === "brand" ? competitors.trim() || undefined : undefined,
       variationCount,
@@ -227,29 +231,54 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
 
       {mode === "brand" ? (
         <>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="subjectType" className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+          Track by
+        </label>
+        <select
+          id="subjectType"
+          value={subjectType}
+          onChange={(e) => setSubjectType(e.target.value as SubjectType)}
+          disabled={running}
+          className="rounded border px-3 py-2 text-sm outline-none"
+          style={inputStyle}
+        >
+          {SUBJECT_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {SUBJECT_TYPE_LABEL[t]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {subjectType === "brand"
+            ? "Count answers that name your brand."
+            : "Count answers that mention this web address - as a bare domain, a www. address, or inside a link."}
+        </p>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="brand" className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-            Your brand name
+            {subjectField.label}
           </label>
           <input
             id="brand"
             value={brand}
             onChange={(e) => setBrand(e.target.value)}
-            placeholder="e.g. Furama Resort"
+            placeholder={subjectField.placeholder}
             className="rounded border px-3 py-2 text-sm outline-none"
             style={inputStyle}
           />
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="brandAliases" className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-            Brand aliases <span style={{ color: "var(--text-muted)" }}>(optional)</span>
+            {subjectField.aliasLabel} <span style={{ color: "var(--text-muted)" }}>(optional)</span>
           </label>
           <input
             id="brandAliases"
             value={brandAliases}
             onChange={(e) => setBrandAliases(e.target.value)}
-            placeholder="comma-separated, e.g. Furama Danang"
+            placeholder={subjectField.aliasPlaceholder}
             className="rounded border px-3 py-2 text-sm outline-none"
             style={inputStyle}
           />

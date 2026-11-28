@@ -1,92 +1,35 @@
-import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
-import path from "path";
-import { del, get, put } from "@vercel/blob";
+import type { StorageDriver } from "./storage/types";
+import { localDriver } from "./storage/local";
+import { blobDriver } from "./storage/blob";
+import { supabaseDriver } from "./storage/supabase";
 
 /**
- * JSON documents in the private Vercel Blob store. For local development without a Blob token, set
- * LOCAL_BLOB_DIR to a folder and the same paths are read from / written to disk instead.
+ * JSON documents and image files for the whole app. The backend is chosen once by environment:
+ *   - LOCAL_BLOB_DIR set          -> local disk (development)
+ *   - STORAGE_DRIVER = "supabase" -> Supabase (kv table + "files" bucket)
+ *   - otherwise                   -> Vercel Blob (the original store)
+ * Every caller uses the five functions below, so switching backends needs only the env var - no code changes.
  */
-const localDir = process.env.LOCAL_BLOB_DIR?.trim();
-
-function localPath(pathname: string): string {
-  return path.join(localDir as string, pathname);
+function pickDriver(): StorageDriver {
+  if ((process.env.LOCAL_BLOB_DIR ?? "").trim()) return localDriver;
+  if ((process.env.STORAGE_DRIVER ?? "").trim().toLowerCase() === "supabase") return supabaseDriver;
+  return blobDriver;
 }
 
-export async function readJson<T>(pathname: string): Promise<T | null> {
-  if (localDir) {
-    try {
-      return JSON.parse(await readFile(localPath(pathname), "utf8")) as T;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const result = await get(pathname, { access: "private", useCache: false });
-    if (!result || result.statusCode !== 200) return null;
-    return (await new Response(result.stream).json()) as T;
-  } catch {
-    // Blob store unreachable (e.g. no BLOB_READ_WRITE_TOKEN in this environment) - treat as not-yet-created.
-    return null;
-  }
-}
+const driver = pickDriver();
 
-export async function writeJson(pathname: string, data: unknown): Promise<void> {
-  if (localDir) {
-    // Write-then-rename so a concurrent read never sees a half-written file.
-    const target = localPath(pathname);
-    await mkdir(path.dirname(target), { recursive: true });
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temp, JSON.stringify(data));
-    await rename(temp, target);
-    return;
-  }
-  await put(pathname, JSON.stringify(data), {
-    access: "private",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType: "application/json",
-  });
+export function readJson<T>(pathname: string): Promise<T | null> {
+  return driver.readJson<T>(pathname);
 }
-
-export async function deleteJson(pathnames: string[]): Promise<void> {
-  if (localDir) {
-    await Promise.all(pathnames.map((p) => rm(localPath(p), { force: true })));
-    return;
-  }
-  await del(pathnames);
+export function writeJson(pathname: string, data: unknown): Promise<void> {
+  return driver.writeJson(pathname, data);
 }
-
-/** Binary files (images) in the same private store; LOCAL_BLOB_DIR applies here too. */
-export async function writeBinary(pathname: string, data: Uint8Array, contentType: string): Promise<void> {
-  if (localDir) {
-    const target = localPath(pathname);
-    await mkdir(path.dirname(target), { recursive: true });
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temp, data);
-    await rename(temp, target);
-    return;
-  }
-  await put(pathname, Buffer.from(data), {
-    access: "private",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType,
-  });
+export function deleteJson(pathnames: string[]): Promise<void> {
+  return driver.deleteJson(pathnames);
 }
-
-export async function readBinary(pathname: string): Promise<Uint8Array | null> {
-  if (localDir) {
-    try {
-      return new Uint8Array(await readFile(localPath(pathname)));
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const result = await get(pathname, { access: "private", useCache: false });
-    if (!result || result.statusCode !== 200) return null;
-    return new Uint8Array(await new Response(result.stream).arrayBuffer());
-  } catch {
-    return null;
-  }
+export function writeBinary(pathname: string, data: Uint8Array, contentType: string): Promise<void> {
+  return driver.writeBinary(pathname, data, contentType);
+}
+export function readBinary(pathname: string): Promise<Uint8Array | null> {
+  return driver.readBinary(pathname);
 }

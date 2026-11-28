@@ -38,8 +38,24 @@ import type {
   RunCost,
   SerpComparison,
   StreamEvent,
+  SubjectType,
 } from "@/lib/types";
 import { splitList } from "@/lib/mentions";
+
+/** The noun the brand-mode metrics use, so a domain/URL run doesn't say "Brand". */
+function subjectNoun(type: SubjectType): string {
+  switch (type) {
+    case "rootDomain":
+    case "subdomain":
+      return "Domain";
+    case "subfolder":
+      return "Section";
+    case "exactUrl":
+      return "URL";
+    default:
+      return "Brand";
+  }
+}
 
 interface RunState {
   running: boolean;
@@ -55,6 +71,7 @@ interface RunState {
   error: string | null;
   mode: AnalysisMode;
   brand: string;
+  subjectType: SubjectType;
   brandTerms: string[];
   competitors: string[];
   locations: string[];
@@ -84,6 +101,7 @@ const initialState: RunState = {
   error: null,
   mode: "market",
   brand: "",
+  subjectType: "brand",
   brandTerms: [],
   competitors: [],
   locations: [],
@@ -125,6 +143,7 @@ export function ChatGptTab() {
       prompt: body.seedPrompt,
       startedAt: new Date().toISOString(),
       brand,
+      subjectType: body.subjectType ?? "brand",
       brandTerms: brand ? [brand, ...splitList(body.brandAliases)] : [],
       competitors: splitList(body.competitors),
       locations: body.locations ?? [],
@@ -358,7 +377,7 @@ export function ChatGptTab() {
           <>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <StatTile
-                label="Brand mention rate"
+                label={`${subjectNoun(summary.subjectType)} mention rate`}
                 value={`${Math.round(summary.brandMentionRate * 100)}%`}
                 sublabel={`${summary.brandMentionCount} of ${summary.completed} prompts`}
               />

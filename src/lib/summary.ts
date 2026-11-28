@@ -1,4 +1,4 @@
-import type { AnalysisMode, AnalysisSummary, PromptResult } from "./types";
+import type { AnalysisMode, AnalysisSummary, PromptResult, SubjectType } from "./types";
 
 export function buildSummary(
   brand: string,
@@ -7,7 +7,8 @@ export function buildSummary(
   model: string,
   mock: boolean,
   mode: AnalysisMode,
-  locations: string[]
+  locations: string[],
+  subjectType: SubjectType = "brand"
 ): AnalysisSummary {
   const total = results.length;
   const failed = results.filter((r) => r.error).length;
@@ -32,6 +33,7 @@ export function buildSummary(
     completed,
     failed,
     brand,
+    subjectType,
     brandMentionCount,
     brandTotalOccurrences,
     brandMentionRate: completed > 0 ? brandMentionCount / completed : 0,
