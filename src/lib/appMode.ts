@@ -28,3 +28,12 @@ export function appMode(): AppMode {
 export function isMvpMode(): boolean {
   return appMode() === "production";
 }
+
+/** Cookie that unlocks the full dashboard on the production (MVP) domain. */
+export const PREVIEW_COOKIE = "abm_full";
+
+/** The key that unlocks the full dashboard in production, via ?full=<key>. Unset = no unlock (pure MVP). */
+export function previewKey(): string | null {
+  const k = process.env.PREVIEW_KEY?.trim();
+  return k ? k : null;
+}
