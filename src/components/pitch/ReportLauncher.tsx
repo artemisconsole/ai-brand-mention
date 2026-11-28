@@ -12,7 +12,7 @@ const AGENCY_LABEL: Record<Agency, string> = { hop: "Heads On Pillows", artemis:
 
 /** Opens the client-facing "Executive AI visibility" report over the app, in the chosen agency's branding. The
  * report is laid out for A4; "Download PDF" opens the browser's Save as PDF (its print CSS prints only the report). */
-export function ReportLauncher({ input }: { input: PitchInput }) {
+export function ReportLauncher({ input, label = "AI visibility report" }: { input: PitchInput; label?: string }) {
   const [open, setOpen] = useState(false);
   const [agency, setAgency] = useState<Agency>("hop");
   const pitch = open ? buildPitchDetail(input, agency) : null;
@@ -43,7 +43,7 @@ export function ReportLauncher({ input }: { input: PitchInput }) {
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
           <path d="M3 2h7l3 3v9H3zM10 2v3h3M5.5 8.5h5M5.5 11h5" />
         </svg>
-        AI visibility report
+        {label}
       </button>
 
       {open ? createPortal(

@@ -16,6 +16,8 @@ import { UsageView } from "@/components/chatgpt/UsageView";
 import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
+import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
+import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
 import { writeParams } from "@/lib/urlState";
@@ -120,6 +122,7 @@ export function ChatGptTab() {
   // API keys are entered in Settings and kept for the session only (never persisted); each run includes them.
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [serpApiKey, setSerpApiKey] = useState("");
+  const [projectRunNote, setProjectRunNote] = useState<string | null>(null);
   const [serpLocation, setSerpLocation] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   // Read through useSearchParams (not window) so the server render and the first client render agree.
@@ -138,18 +141,21 @@ export function ChatGptTab() {
     abortRef.current?.abort();
   }, []);
 
-  const handleSubmit = useCallback(async (body: AnalyzeRequestBody) => {
+  const handleSubmit = useCallback(async (body: AnalyzeRequestBody, projectForSave?: PitchProject) => {
     const controller = new AbortController();
     abortRef.current = controller;
 
     const brand = body.brand?.trim() ?? "";
+    const startedAt = new Date().toISOString();
+    // Captured alongside state so a project run can be saved from the final data after the stream ends.
+    const cap: { summary: AnalysisSummary | null; leaderboard: Leaderboard | null; results: PromptResult[] } = { summary: null, leaderboard: null, results: [] };
     setState({
       ...initialState,
       running: true,
       statusMessage: "Starting...",
       mode: body.mode ?? "market",
       prompt: body.seedPrompt,
-      startedAt: new Date().toISOString(),
+      startedAt,
       brand,
       subjectType: body.subjectType ?? "brand",
       brandTerms: brand ? [brand, ...splitList(body.brandAliases)] : [],
@@ -208,7 +214,36 @@ export function ChatGptTab() {
     setState((s) => ({ ...s, running: false }));
     void reload();
 
+    // Project run: save the report (compact, re-buildable for any agency) to the project's history.
+    if (projectForSave && cap.summary && cap.leaderboard) {
+      const input: PitchInput = {
+        brand,
+        brandTerms: brand ? [brand, ...splitList(body.brandAliases)] : [],
+        subjectType: body.subjectType ?? "brand",
+        locations: body.locations ?? [],
+        startedAt,
+        model: cap.summary.model,
+        summary: cap.summary,
+        leaderboard: cap.leaderboard,
+        // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
+        // "answered" check in buildPitchDetail working (empty response = unanswered).
+        results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
+      };
+      const m = buildPitchDetail(input, "hop")?.report?.metrics;
+      const engines = m && m.answered.google_ai > 0 ? ["ChatGPT", "Google AI Overview"] : ["ChatGPT"];
+      void fetch(`/api/pitch/projects/${projectForSave.id}/runs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input, startedAt, brandVisibility: m?.target.visibility ?? null, totalAnswers: m?.totalAnswered ?? 0, engines }),
+      })
+        .then((r) => setProjectRunNote(r.ok ? `Saved to project "${projectForSave.brandName}" history.` : "Couldn't save this run to the project."))
+        .catch(() => setProjectRunNote("Couldn't save this run to the project."));
+    }
+
     function applyEvent(event: StreamEvent) {
+      if (event.type === "result") cap.results.push(event.result);
+      else if (event.type === "summary") cap.summary = event.summary;
+      else if (event.type === "leaderboard") cap.leaderboard = event.leaderboard;
       setState((s) => {
         switch (event.type) {
           case "status":
@@ -243,6 +278,29 @@ export function ChatGptTab() {
       });
     }
   }, [reload]);
+
+  const handleRunProject = useCallback(
+    (project: PitchProject) => {
+      setProjectRunNote(null);
+      setView("run");
+      void handleSubmit(
+        {
+          mode: "brand",
+          seedPrompt: project.prompts[0] ?? project.brandName,
+          brand: project.brandName,
+          subjectType: project.subjectType,
+          competitors: project.competitors.join(", "),
+          locations: project.locations,
+          prompts: project.prompts,
+          openaiApiKey: openaiApiKey.trim() || undefined,
+          serpApiKey: serpApiKey.trim() || undefined,
+          compareLocal: false,
+        },
+        project
+      );
+    },
+    [handleSubmit, openaiApiKey, serpApiKey]
+  );
 
   const summary = state.summary;
   const cost = state.cost;
@@ -304,7 +362,7 @@ export function ChatGptTab() {
         </div>
       </header>
 
-      {view === "projects" ? <ProjectsView openaiApiKey={openaiApiKey} onOpenSettings={() => setView("settings")} /> : null}
+      {view === "projects" ? <ProjectsView openaiApiKey={openaiApiKey} onOpenSettings={() => setView("settings")} onRun={handleRunProject} /> : null}
       {view === "usage" ? (
         <div className="flex flex-col gap-4">
           <UsageView settings={settings} onOpenSettings={() => setView("settings")} />
@@ -321,6 +379,12 @@ export function ChatGptTab() {
       <ExportContext.Provider value={exportInfo}>
       <div className={view === "run" ? "flex flex-col gap-6" : "hidden"}>
       <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} />
+
+      {projectRunNote ? (
+        <div className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--border-hairline)", background: "var(--page-plane)", color: "var(--text-secondary)" }}>
+          {projectRunNote}
+        </div>
+      ) : null}
 
       {state.error ? (
         <div

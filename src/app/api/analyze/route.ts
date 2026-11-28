@@ -67,6 +67,8 @@ export async function POST(req: NextRequest) {
   const segments = locations.length > 0 ? locations : [""];
   const variationCount = clamp(body.variationCount ?? MAX_VARIATIONS, MIN_VARIATIONS, MAX_VARIATIONS);
   const perSegment = splitCount(variationCount, segments.length);
+  // A project supplies its exact buyer prompts; when present, each is asked once and no variations are generated.
+  const explicitPrompts = Array.isArray(body.prompts) ? body.prompts.map((p) => String(p).trim()).filter(Boolean).slice(0, 200) : [];
   const settings = await readSettings();
   const model = body.model?.trim() || settings.model || serverDefaultModel();
   const openaiApiKey = body.openaiApiKey?.trim() || undefined;
@@ -92,8 +94,8 @@ export async function POST(req: NextRequest) {
         }
       };
 
-      const total = perSegment.reduce((a, b) => a + b, 0);
-      const estimateUsd = estimateRun(model, total, segments.length).totalUsd;
+      const total = explicitPrompts.length > 0 ? explicitPrompts.length : perSegment.reduce((a, b) => a + b, 0);
+      const estimateUsd = estimateRun(model, total, explicitPrompts.length > 0 ? 1 : segments.length).totalUsd;
       let meter: UsageMeter | null = null;
       let budgetHit = false;
       let serpCreditsUsed = 0;
@@ -130,32 +132,40 @@ export async function POST(req: NextRequest) {
           }
         }
         sendCost(false);
-        send({
-          type: "status",
-          stage: "generating",
-          message: mock
-            ? "Mock mode (no OpenAI API key provided) - generating simulated prompt variations..."
-            : locations.length > 1
-              ? `Asking ChatGPT to generate ${total} similar prompts across ${locations.length} locations...`
-              : `Asking ChatGPT to generate ${total} similar prompts...`,
-        });
 
-        const perLocation = await Promise.all(
-          segments.map((location, i) =>
-            generateVariations(
-              regionalPrompt(seedPrompt, location, locations),
-              perSegment[i],
-              model,
-              mock,
-              openaiApiKey,
-              location || undefined,
-              meter ?? undefined
+        let jobs: Array<{ prompt: string; location: string }>;
+        if (explicitPrompts.length > 0) {
+          // Project run: ask the chosen prompts exactly, once each.
+          const loc = segments[0] ?? "";
+          jobs = explicitPrompts.map((prompt) => ({ prompt, location: loc }));
+          send({ type: "variations", variations: jobs.map((j) => j.prompt) });
+        } else {
+          send({
+            type: "status",
+            stage: "generating",
+            message: mock
+              ? "Mock mode (no OpenAI API key provided) - generating simulated prompt variations..."
+              : locations.length > 1
+                ? `Asking ChatGPT to generate ${total} similar prompts across ${locations.length} locations...`
+                : `Asking ChatGPT to generate ${total} similar prompts...`,
+          });
+          const perLocation = await Promise.all(
+            segments.map((location, i) =>
+              generateVariations(
+                regionalPrompt(seedPrompt, location, locations),
+                perSegment[i],
+                model,
+                mock,
+                openaiApiKey,
+                location || undefined,
+                meter ?? undefined
+              )
             )
-          )
-        );
-        if (aborted) return;
-        const jobs = perLocation.flatMap((prompts, i) => prompts.map((prompt) => ({ prompt, location: segments[i] })));
-        send({ type: "variations", variations: jobs.map((j) => j.prompt) });
+          );
+          if (aborted) return;
+          jobs = perLocation.flatMap((prompts, i) => prompts.map((prompt) => ({ prompt, location: segments[i] })));
+          send({ type: "variations", variations: jobs.map((j) => j.prompt) });
+        }
 
         send({
           type: "status",

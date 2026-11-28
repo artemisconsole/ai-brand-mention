@@ -65,6 +65,8 @@ export interface AnalyzeRequestBody {
   competitors?: string;
   /** Total prompts for the run, split evenly across the locations. */
   variationCount?: number;
+  /** Exact prompts to run (a project's chosen buyer questions); when set, no variations are generated. */
+  prompts?: string[];
   model?: string;
   /** Each location gets its own set of prompts and its own leaderboard. */
   locations?: string[];

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Panel } from "@/components/tracking/ui";
+import { ReportLauncher } from "./ReportLauncher";
 import type { PitchProject } from "@/lib/pitch/projects";
+import type { RunRecord } from "@/lib/pitch/runs";
 import { SUBJECT_TYPES, SUBJECT_TYPE_LABEL, type SubjectType } from "@/lib/types";
 
 const inputStyle: React.CSSProperties = { background: "var(--surface-1)", color: "var(--text-primary)", borderColor: "var(--border-hairline)" };
@@ -29,9 +31,11 @@ const splitComma = (s: string) => s.split(",").map((x) => x.trim()).filter(Boole
 const splitLines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
 /** Projects: create a pitch by website URL (auto-proposed with the OpenAI key), edit the setup, save for the team. */
-export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: string; onOpenSettings: () => void }) {
+export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiApiKey: string; onOpenSettings: () => void; onRun: (project: PitchProject) => void }) {
   const [projects, setProjects] = useState<PitchProject[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [selected, setSelected] = useState<PitchProject | null>(null);
+  const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -53,6 +57,30 @@ export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: s
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function run() {
+      if (!selected) {
+        setRuns(null);
+        return;
+      }
+      const r = await fetch(`/api/pitch/projects/${selected.id}/runs`, { cache: "no-store" }).catch(() => null);
+      if (cancelled) return;
+      setRuns(r?.ok ? ((await r.json()) as RunRecord[]) : []);
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  async function removeRun(runId: string) {
+    if (!selected) return;
+    await fetch(`/api/pitch/projects/${selected.id}/runs?runId=${encodeURIComponent(runId)}`, { method: "DELETE" }).catch(() => null);
+    const r = await fetch(`/api/pitch/projects/${selected.id}/runs`, { cache: "no-store" }).catch(() => null);
+    setRuns(r?.ok ? ((await r.json()) as RunRecord[]) : []);
+  }
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
@@ -104,6 +132,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: s
       if (!r.ok) throw new Error(d.error ?? "Save failed");
       await load();
       setDraft(null);
+      if (selected && d?.id === selected.id) setSelected(d as PitchProject);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -218,6 +247,79 @@ export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: s
     );
   }
 
+  // --- Project detail (config + run + history) ----------------------------------------------------------------
+  if (selected) {
+    const p = selected;
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-semibold" style={{ color: "var(--text-primary)" }}>
+              {p.brandName}
+            </h3>
+            <p className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
+              {[p.domain || p.url, p.category].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <button type="button" onClick={() => setSelected(null)} className="text-sm hover:underline" style={{ color: "var(--text-muted)" }}>
+            Back to projects
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => onRun(p)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: "var(--series-1)" }}>
+            Run this project
+          </button>
+          <button type="button" onClick={() => { setError(null); setDraft(toDraft(p)); }} className="rounded-lg border px-4 py-2 text-sm font-semibold" style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
+            Edit setup
+          </button>
+        </div>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Running switches to the Analysis tab, asks the {p.prompts.length} prompt{p.prompts.length === 1 ? "" : "s"} on ChatGPT (and Google AI Overview with a SerpApi key), then saves the report here.
+        </p>
+
+        <Panel title="Setup">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <Row label="Track by" value={SUBJECT_TYPE_LABEL[p.subjectType]} />
+            <Row label="Locations" value={p.locations.join(", ") || "–"} />
+            <Row label="Competitors" value={p.competitors.join(", ") || "–"} />
+            <Row label="Prompts" value={String(p.prompts.length)} />
+            {p.goals ? <Row label="Goals" value={p.goals} /> : null}
+            {p.budget ? <Row label="Budget" value={p.budget} /> : null}
+          </dl>
+        </Panel>
+
+        <Panel title="Run history" subtitle="saved reports for this project">
+          {runs === null ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading...</p>
+          ) : runs.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>No runs yet. Click &ldquo;Run this project&rdquo; to create the first report.</p>
+          ) : (
+            <div className="flex flex-col">
+              {runs.map((run) => (
+                <div key={run.runId} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t py-2.5 first:border-t-0" style={{ borderColor: "var(--gridline)" }}>
+                  <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                    {new Date(run.startedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+                  </span>
+                  <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    {run.brandVisibility != null ? `${Math.round(run.brandVisibility * 100)}% visibility · ` : ""}
+                    {run.totalAnswers} answers · {run.engines.join(" + ")}
+                  </span>
+                  <span className="ml-auto flex items-center gap-3">
+                    <ReportLauncher input={run.input} label="View report" />
+                    <button type="button" onClick={() => void removeRun(run.runId)} className="text-xs hover:underline" style={{ color: "var(--text-muted)" }}>
+                      Delete
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      </div>
+    );
+  }
+
   // --- Projects list ------------------------------------------------------------------------------------------
   return (
     <div className="flex flex-col gap-4">
@@ -256,7 +358,10 @@ export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: s
                 {p.prompts.length} prompts · {p.competitors.length} competitors · {p.locations.length || 0} location{p.locations.length === 1 ? "" : "s"}
               </p>
               <div className="mt-1 flex items-center gap-3 text-xs">
-                <button type="button" onClick={() => { setError(null); setDraft(toDraft(p)); }} className="font-medium hover:underline" style={{ color: "var(--series-1)" }}>
+                <button type="button" onClick={() => setSelected(p)} className="font-medium hover:underline" style={{ color: "var(--series-1)" }}>
+                  Open
+                </button>
+                <button type="button" onClick={() => { setError(null); setDraft(toDraft(p)); }} className="hover:underline" style={{ color: "var(--text-muted)" }}>
                   Edit
                 </button>
                 {confirmId === p.id ? (
@@ -281,9 +386,19 @@ export function ProjectsView({ openaiApiKey, onOpenSettings }: { openaiApiKey: s
           ))}
         </div>
       )}
-      <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-        Running a project and saving its report history is coming in the next update.
-      </p>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-xs" style={{ color: "var(--text-muted)" }}>
+        {label}
+      </dt>
+      <dd className="break-words" style={{ color: "var(--text-primary)" }}>
+        {value}
+      </dd>
     </div>
   );
 }
