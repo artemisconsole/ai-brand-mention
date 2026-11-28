@@ -20,6 +20,19 @@ interface AnalyzeFormProps {
 
 const CUSTOM = "custom";
 
+type KeyStatus = { state: "idle" | "checking" | "ok" | "bad"; msg?: string };
+
+function KeyStatusLine({ status }: { status: KeyStatus }) {
+  if (status.state === "idle") return null;
+  const color = status.state === "bad" ? "var(--status-critical)" : status.state === "ok" ? "#1BAF7A" : "var(--text-muted)";
+  const mark = status.state === "ok" ? "✓ " : status.state === "bad" ? "✗ " : "";
+  return (
+    <p className="text-xs" style={{ color }}>
+      {status.state === "checking" ? "Checking…" : `${mark}${status.msg ?? ""}`}
+    </p>
+  );
+}
+
 const inputStyle: React.CSSProperties = {
   background: "var(--surface-1)",
   color: "var(--text-primary)",
@@ -37,7 +50,7 @@ const MODE_DESCRIPTION: Record<AnalysisMode, string> = {
 };
 
 export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings }: AnalyzeFormProps) {
-  const [mode, setMode] = useState<AnalysisMode>("market");
+  const [mode, setMode] = useState<AnalysisMode>("brand");
   const [seedPrompt, setSeedPrompt] = useState("Top beachfront hotel");
   const [locations, setLocations] = useState<string[]>(["Da Nang"]);
   const [locationDraft, setLocationDraft] = useState("");
@@ -58,6 +71,8 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [serpApiKey, setSerpApiKey] = useState("");
   const [keyInfo, setKeyInfo] = useState({ id: "server", label: "Server key" });
+  const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
+  const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
 
   // The key's fingerprint (computed here, so the key isn't sent) finds its spend and limit for the estimate.
   useEffect(() => {
@@ -71,6 +86,54 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       cancelled = true;
     };
   }, [openaiApiKey]);
+
+  // Validate the OpenAI key (is it live?) a short moment after typing stops. The key is sent only to our server,
+  // which asks OpenAI; it is never stored (same as a run).
+  useEffect(() => {
+    const key = openaiApiKey.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      if (!key) return setOpenaiCheck({ state: "idle" });
+      setOpenaiCheck({ state: "checking" });
+      try {
+        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ openaiKey: key }), signal: ctrl.signal });
+        const data = await res.json();
+        setOpenaiCheck(data.openai?.ok ? { state: "ok", msg: "Valid OpenAI key" } : { state: "bad", msg: data.openai?.error ?? "Invalid key" });
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setOpenaiCheck({ state: "bad", msg: "Couldn't check key" });
+      }
+    }, key ? 700 : 0);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [openaiApiKey]);
+
+  // Validate the SerpApi key and show how many searches it has left.
+  useEffect(() => {
+    const key = serpApiKey.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      if (!key) return setSerpCheck({ state: "idle" });
+      setSerpCheck({ state: "checking" });
+      try {
+        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serpApiKey: key }), signal: ctrl.signal });
+        const s = (await res.json()).serpapi;
+        if (s?.ok) {
+          const left = typeof s.searchesLeft === "number" ? `${s.searchesLeft.toLocaleString("en-US")} searches left` : "valid key";
+          setSerpCheck({ state: "ok", msg: s.plan ? `${left} · ${s.plan}` : left });
+        } else {
+          setSerpCheck({ state: "bad", msg: s?.error ?? "Invalid key" });
+        }
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setSerpCheck({ state: "bad", msg: "Couldn't check key" });
+      }
+    }, key ? 700 : 0);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [serpApiKey]);
 
   const defaultModel = settings?.model ?? settings?.serverDefaultModel ?? FALLBACK_MODEL;
   const effectiveModel = model === CUSTOM ? customModel.trim() || defaultModel : model || defaultModel;
@@ -155,6 +218,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
               className="rounded border px-3 py-2 text-sm outline-none"
               style={inputStyle}
             />
+            <KeyStatusLine status={openaiCheck} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="serpApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
@@ -166,10 +230,11 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
               autoComplete="off"
               value={serpApiKey}
               onChange={(e) => setSerpApiKey(e.target.value)}
-              placeholder="only needed for local results comparison"
+              placeholder="Google AI Overview & local results · we show searches left"
               className="rounded border px-3 py-2 text-sm outline-none"
               style={inputStyle}
             />
+            <KeyStatusLine status={serpCheck} />
           </div>
         </div>
       </div>

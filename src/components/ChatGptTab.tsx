@@ -262,7 +262,7 @@ export function ChatGptTab() {
   const multiRegion = state.regions.length > 1;
   const runDate = state.startedAt ? state.startedAt.slice(0, 10) : "";
   const exportInfo: ExportInfo = {
-    title: "ChatGPT Mentions",
+    title: "Proposal Pitching",
     subtitle: [
       state.prompt ? `"${state.prompt}"` : "",
       state.locations.length ? state.locations.join(", ") : "",
@@ -271,7 +271,7 @@ export function ChatGptTab() {
     ]
       .filter(Boolean)
       .join(" · "),
-    fileStem: ["ChatGPT Mentions", state.prompt.slice(0, 40), runDate].filter(Boolean).join(" - "),
+    fileStem: ["Proposal Pitching", state.prompt.slice(0, 40), runDate].filter(Boolean).join(" - "),
   };
   // Every section of the run, in page order, for the full report.
   const allSections = (): ExportSection[] => [
@@ -291,16 +291,17 @@ export function ChatGptTab() {
       <header className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
         <h2 className="text-xl font-semibold" style={{ color: "var(--text-primary)" }}>
-          ChatGPT Mentions
+          Proposal Pitching
         </h2>
         <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
           Enter a question your customers might ask ChatGPT and the locations you care about. We generate realistic
           variations for each location, run them all through the ChatGPT API, and rank which businesses it recommends
-          most - or how often your own brand makes the list.
+          most - or how often your own brand makes the list. Run in <strong>Brand awareness</strong> mode to download
+          the client-facing AI visibility pitch report.
         </p>
         </div>
         <div className="self-start">
-          <Segmented value={view} options={VIEWS} onChange={setView} ariaLabel="ChatGPT Mentions view" />
+          <Segmented value={view} options={VIEWS} onChange={setView} ariaLabel="Proposal Pitching view" />
         </div>
       </header>
 
@@ -352,12 +353,7 @@ export function ChatGptTab() {
                 }}
               />
             ) : null}
-            <ExportMenu
-              name="Overview"
-              label="Export overview"
-              sections={() => [overviewSection({ prompt: state.prompt, mode: state.mode, summary, leaderboard: state.leaderboard, cost, brandRank: state.yourBrandRank })]}
-            />
-            <ExportMenu name="Full report" label="Export full report" primary={!brandMode} sections={allSections} />
+            <ExportMenu name="Data" label="Export raw data" primary={!brandMode} sections={allSections} />
           </div>
         </div>
       ) : null}
