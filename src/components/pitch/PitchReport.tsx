@@ -488,30 +488,30 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
 
                 <h2 className="text-lg font-semibold">Competitive landscape</h2>
                 <Card title="Competitor ranking" note={`${m.brands[0]?.name ?? ""} leads by visibility and share of voice.`}>
-                  <table className="w-full text-[13px]">
+                  <table className="w-full border-separate border-spacing-0 text-sm">
                     <thead>
                       <tr className="text-left text-xs text-[var(--pr-muted)]">
-                        <th className="w-8 pb-2 font-medium">#</th>
-                        <th className="pb-2 font-medium">Brand</th>
-                        <th className="pb-2 text-right font-medium">Visibility</th>
-                        <th className="pb-2 text-right font-medium">SOV</th>
+                        <th className="w-9 pb-3 pr-2 font-medium">#</th>
+                        <th className="pb-3 pr-4 font-medium">Brand</th>
+                        <th className="w-28 pb-3 px-3 text-right font-medium">Visibility</th>
+                        <th className="w-20 pb-3 pl-3 text-right font-medium">SOV</th>
                       </tr>
                     </thead>
                     <tbody>
                       {table.map((b) => {
                         const rank = m.brands.indexOf(b) + 1;
                         return (
-                          <tr key={b.name} className={`border-t border-[var(--pr-line)] ${b.isTarget ? "bg-[var(--pr-soft)] font-semibold" : ""}`}>
-                            <td className="py-2 tabular-nums text-[var(--pr-muted)]">{rank}</td>
-                            <td className="py-2">
-                              <span className="flex items-center gap-2">
+                          <tr key={b.name} className={b.isTarget ? "font-semibold" : ""}>
+                            <td className={`border-t border-[var(--pr-line)] py-3 pr-2 tabular-nums text-[var(--pr-muted)] ${b.isTarget ? "rounded-l-lg bg-[var(--pr-soft)] pl-2" : ""}`}>{rank}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-3 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
+                              <span className="flex items-center gap-2.5">
                                 <BrandMark name={b.name} domain={b.domain} colour={colours.get(b.name)!} />
                                 <span className="truncate">{b.name}</span>
                                 {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
                               </span>
                             </td>
-                            <td className="py-2 text-right tabular-nums">{pct(b.visibility)}</td>
-                            <td className="py-2 text-right tabular-nums">{pct(b.shareOfVoice)}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-3 px-3 text-right tabular-nums ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>{pct(b.visibility)}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-3 pl-3 text-right tabular-nums ${b.isTarget ? "rounded-r-lg bg-[var(--pr-soft)] pr-2" : ""}`}>{pct(b.shareOfVoice)}</td>
                           </tr>
                         );
                       })}
@@ -559,7 +559,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>
                     <strong className="font-semibold text-[var(--pr-ink)]">How this was measured.</strong> {m.prompts} unbranded buyer prompts were each asked once
-                    {m.answered.google_ai > 0 ? " on ChatGPT (with web search) and on Google Search" : " on ChatGPT (with web search)"}, asked from {countries} ({(pitch.profile.languages ?? [pitch.profile.market.language]).join(", ")}) on {date}. ChatGPT
+                    {m.answered.google_ai > 0 ? " on ChatGPT and on Google AI Overview" : " on ChatGPT"}, asked from {countries} ({(pitch.profile.languages ?? [pitch.profile.market.language]).join(", ")}) on {date}. ChatGPT
                     answered {m.answered.chatgpt} prompts{m.answered.google_ai > 0 ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}
                     {m.failed.chatgpt + m.failed.google_ai > 0 ? `; ${m.failed.chatgpt + m.failed.google_ai} answers couldn't be fetched and are left out` : ""}. Visibility is the
                     share of answers that name a brand; share of voice is a brand&apos;s share of all brand mentions. AI answers change from one asking to the next, so

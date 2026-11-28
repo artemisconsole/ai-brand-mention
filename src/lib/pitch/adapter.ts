@@ -60,7 +60,7 @@ function buildInsight(m: PitchMetrics, brand: string): Insight {
   if (m.gaps.length) {
     const examples = m.gaps.slice(0, 2).map((g) => quote(g.prompt));
     opportunities.push(
-      `Publish pages that answer the ${m.gaps.length} prompt${m.gaps.length === 1 ? "" : "s"} where ${brand} is absent — e.g. ${proseList(examples)}${gapNames.length ? ` — covering what ${proseList(gapNames)} are named for.` : "."}`
+      `Publish pages that answer the ${m.gaps.length} prompt${m.gaps.length === 1 ? "" : "s"} where ${brand} is absent, for example ${proseList(examples)}${gapNames.length ? `, covering what ${proseList(gapNames)} are named for.` : "."}`
     );
   }
   if (leader && m.targetRank !== 1) {

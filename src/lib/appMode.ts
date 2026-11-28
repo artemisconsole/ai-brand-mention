@@ -12,7 +12,7 @@
 export type AppMode = "production" | "preview" | "development";
 
 /** The one section kept in production mode; proxy.ts redirects everything else here. */
-export const MVP_PATH = "/chatgpt-mentions";
+export const MVP_PATH = "/proposal-pitching";
 
 export function appMode(): AppMode {
   const override = process.env.APP_MODE?.trim().toLowerCase();

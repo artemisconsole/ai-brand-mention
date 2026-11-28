@@ -9,7 +9,7 @@ export const TABS: readonly Tab[] = [
   { href: "/google-search-tracking", label: "Google Search Tracking", wide: true },
   { href: "/brand-mentions", label: "Brand Mentions", wide: true },
   { href: "/se-ranking", label: "SE Ranking", wide: true },
-  { href: "/chatgpt-mentions", label: "Proposal Pitching", wide: false },
+  { href: "/proposal-pitching", label: "Proposal Pitching", wide: false },
   { href: "/google-maps-reviews", label: "Google Maps Reviews", wide: true },
   { href: "/images", label: "Images", wide: true },
   { href: "/articles", label: "Articles", wide: true },

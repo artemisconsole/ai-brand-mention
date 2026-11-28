@@ -289,17 +289,9 @@ export function ChatGptTab() {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
         <h2 className="text-xl font-semibold" style={{ color: "var(--text-primary)" }}>
           Proposal Pitching
         </h2>
-        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-          Enter a question your customers might ask ChatGPT and the locations you care about. We generate realistic
-          variations for each location, run them all through the ChatGPT API, and rank which businesses it recommends
-          most - or how often your own brand makes the list. Run in <strong>Brand awareness</strong> mode to download
-          the client-facing AI visibility pitch report.
-        </p>
-        </div>
         <div className="self-start">
           <Segmented value={view} options={VIEWS} onChange={setView} ariaLabel="Proposal Pitching view" />
         </div>
