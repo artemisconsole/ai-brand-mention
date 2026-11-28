@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
+import { loadNotoFonts } from "./fonts";
 import { formatCell, type ExportChart, type ExportDoc } from "./types";
 
 /**
@@ -21,23 +22,6 @@ const SERIES: Array<[number, number, number]> = [
   [0, 131, 0],
   [74, 58, 167],
 ];
-
-let fontCache: Promise<{ regular: string; bold: string } | null> | null = null;
-
-async function loadFonts(): Promise<{ regular: string; bold: string } | null> {
-  const toBase64 = (buf: ArrayBuffer) => {
-    const bytes = new Uint8Array(buf);
-    let s = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(s);
-  };
-  try {
-    const [r, b] = await Promise.all(["/fonts/NotoSans-Regular.ttf", "/fonts/NotoSans-Bold.ttf"].map((u) => fetch(u).then((res) => (res.ok ? res.arrayBuffer() : Promise.reject()))));
-    return { regular: toBase64(r), bold: toBase64(b) };
-  } catch {
-    return null;
-  }
-}
 
 /** The PDF fonts can't draw a few symbols even with Noto; swap them for plain equivalents. */
 const clean = (s: string) => s.replace(/≈/g, "~").replace(/[▲]/g, "+").replace(/[▼]/g, "-").replace(/[✓]/g, "yes");
@@ -140,8 +124,7 @@ function drawChart(pdf: jsPDF, chart: ExportChart, y: number, font: string): num
 
 export async function toPdf(doc: ExportDoc): Promise<Blob> {
   const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
-  fontCache ??= loadFonts();
-  const fonts = await fontCache;
+  const fonts = await loadNotoFonts();
   let font = "helvetica";
   if (fonts) {
     pdf.addFileToVFS("NotoSans-Regular.ttf", fonts.regular);
