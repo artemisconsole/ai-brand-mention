@@ -15,6 +15,7 @@ import { SettingsView } from "@/components/chatgpt/SettingsView";
 import { UsageView } from "@/components/chatgpt/UsageView";
 import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
+import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
 import { writeParams } from "@/lib/urlState";
@@ -83,8 +84,9 @@ interface RunState {
   startedAt: string;
 }
 
-type View = "run" | "usage" | "settings";
+type View = "projects" | "run" | "usage" | "settings";
 const VIEWS: Array<{ value: View; label: string }> = [
+  { value: "projects", label: "Projects" },
   { value: "run", label: "Analysis" },
   { value: "usage", label: "Usage & costs" },
   { value: "settings", label: "Settings" },
@@ -302,6 +304,7 @@ export function ChatGptTab() {
         </div>
       </header>
 
+      {view === "projects" ? <ProjectsView openaiApiKey={openaiApiKey} onOpenSettings={() => setView("settings")} /> : null}
       {view === "usage" ? (
         <div className="flex flex-col gap-4">
           <UsageView settings={settings} onOpenSettings={() => setView("settings")} />
