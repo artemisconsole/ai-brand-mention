@@ -29,6 +29,27 @@ function clientDomain(input: PitchInput): string | null {
   return host && host.includes(".") ? host.toLowerCase() : null;
 }
 
+/** Infer a website for each competitor from the Google AI Overview citations, so the report can show their favicons.
+ * A match needs the competitor's normalised name to equal, or confidently contain / be contained by, a cited site's
+ * registrable label (the part before the first dot) or appear in that citation's title. */
+function inferCompetitorDomains(names: string[], sources: Array<{ domain: string; title: string | null }>): Map<string, string> {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const cands = sources
+    .map((s) => ({ domain: s.domain, label: norm(s.domain.replace(/^www\./, "").split(".")[0] ?? ""), title: norm(s.title ?? "") }))
+    .filter((c) => c.domain && c.label);
+  const out = new Map<string, string>();
+  for (const name of names) {
+    const key = norm(name);
+    if (key.length < 4) continue;
+    const hit =
+      cands.find((c) => c.label === key) ??
+      cands.find((c) => c.label.length >= 5 && (key.includes(c.label) || c.label.includes(key))) ??
+      cands.find((c) => c.title.length >= 5 && c.title.includes(key));
+    if (hit) out.set(name, hit.domain);
+  }
+  return out;
+}
+
 const asPct = (v: number) => `${Math.round(v * 100)}%`;
 const quote = (s: string) => `“${s}”`;
 function proseList(items: string[]): string {
@@ -84,9 +105,13 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   // Competitors are the named businesses that aren't the client; the client is tracked by subject match.
   const src: LeaderboardEntry[] = input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands;
   const competitors = src.filter((e) => !matchesBrand(e.name, input.brandTerms) && !matchesBrand(e.brand, input.brandTerms));
+  const compDomains = inferCompetitorDomains(
+    competitors.map((e) => e.name),
+    input.results.flatMap((r) => r.aiOverview?.sources ?? []),
+  );
   const brands: BrandInfo[] = [
     { name: brand, domain: clientDomain(input), isTarget: true },
-    ...competitors.map((e) => ({ name: e.name, domain: null as string | null, isTarget: false })),
+    ...competitors.map((e) => ({ name: e.name, domain: compDomains.get(e.name) ?? null, isTarget: false })),
   ];
 
   const answers: AnswerRow[] = [];

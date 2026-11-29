@@ -36,10 +36,19 @@ async function fetchPageText(url: string): Promise<{ title: string; text: string
 const SYSTEM = "You set up an AI-visibility pitch for a business from its website. Reply with JSON only, no prose.";
 const asStrings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, max) : []);
 
-/** Suggest a project setup from a website URL, using the visitor's OpenAI key. Falls back to a mock without a key. */
-export async function propose(url: string, openaiKey: string | undefined, locationHint?: string): Promise<Proposal> {
+/** How many buyer prompts to propose; kept to a sensible range. */
+export function clampPromptCount(n: unknown): number {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v)) return 10;
+  return Math.max(3, Math.min(30, v));
+}
+
+/** Suggest a project setup from a website URL, using the visitor's OpenAI key. Falls back to a mock without a key.
+ * `count` sets how many buyer prompts to propose (these become the project's prompts, run as-is). */
+export async function propose(url: string, openaiKey: string | undefined, locationHint?: string, count = 10): Promise<Proposal> {
+  const n = clampPromptCount(count);
   const domain = domainOf(url);
-  if (isMockMode(openaiKey)) return mockProposal(domain);
+  if (isMockMode(openaiKey)) return mockProposal(domain, n);
 
   const { title, text } = await fetchPageText(url).catch(() => ({ title: "", text: "" }));
   const client = getOpenAIClient(openaiKey);
@@ -49,7 +58,7 @@ export async function propose(url: string, openaiKey: string | undefined, locati
     `- brandName: the business name as customers say it\n` +
     `- category: a short category, e.g. "Luxury hotel in Da Nang"\n` +
     `- competitors: 4 to 6 real competitor business names in the same category and location\n` +
-    `- prompts: 10 natural buyer questions a customer would ask ChatGPT or Google when choosing in this category${locationHint ? ` in ${locationHint}` : ""}, with no brand names in them`;
+    `- prompts: exactly ${n} natural buyer questions a customer would ask ChatGPT or Google when choosing in this category${locationHint ? ` in ${locationHint}` : ""}, with no brand names in them`;
 
   const resp = await client.chat.completions.create({
     model: "gpt-4o-mini",
@@ -71,28 +80,40 @@ export async function propose(url: string, openaiKey: string | undefined, locati
     domain,
     category: String(data.category || "").trim().slice(0, 120),
     competitors: asStrings(data.competitors, 8),
-    prompts: asStrings(data.prompts, 15),
+    prompts: asStrings(data.prompts, n),
   };
 }
 
-function mockProposal(domain: string | null): Proposal {
+function mockProposal(domain: string | null, count = 10): Proposal {
   const name = (domain?.split(".")[0] ?? "Your Brand").replace(/^\w/, (c) => c.toUpperCase());
+  const pool = [
+    "Best option in this category for a first-time buyer",
+    "Top recommended providers in this area",
+    "Which brand has the best reviews",
+    "Affordable choice with good quality",
+    "Premium option worth the price",
+    "Best for families",
+    "Best for a special occasion",
+    "Most trusted provider",
+    "Best value for money",
+    "Highly rated alternatives",
+    "Where to go for the best experience",
+    "Which provider has the best service",
+    "Best choice for a group booking",
+    "Top pick for a romantic getaway",
+    "Best eco-friendly option",
+    "Most convenient location",
+    "Best option for last-minute booking",
+    "Which brand do locals recommend",
+    "Best for a first visit",
+    "Highest rated for comfort",
+  ];
+  const prompts = Array.from({ length: clampPromptCount(count) }, (_, i) => pool[i % pool.length]);
   return {
     brandName: name,
     domain,
     category: "Example category",
     competitors: ["Competitor One", "Competitor Two", "Competitor Three", "Competitor Four"],
-    prompts: [
-      "Best option in this category for a first-time buyer",
-      "Top recommended providers in this area",
-      "Which brand has the best reviews",
-      "Affordable choice with good quality",
-      "Premium option worth the price",
-      "Best for families",
-      "Best for a special occasion",
-      "Most trusted provider",
-      "Best value for money",
-      "Highly rated alternatives",
-    ],
+    prompts,
   };
 }

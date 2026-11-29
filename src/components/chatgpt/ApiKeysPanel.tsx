@@ -19,7 +19,7 @@ function KeyStatusLine({ status }: { status: KeyStatus }) {
 }
 
 /**
- * The run's API keys, entered in Settings. Kept in app state for the session only (cleared on reload) and sent with
+ * The run's API keys, entered in Settings. Remembered in this browser only (localStorage, per user) and sent with
  * each run; the key itself is never stored server-side. On entry each key is validated: the OpenAI key for validity,
  * the SerpApi key for how many searches it has left.
  */
@@ -85,7 +85,7 @@ export function ApiKeysPanel({
   }, [serpApiKey]);
 
   return (
-    <Panel title="Your API keys" subtitle="kept in your browser for this session only, sent with each run, never stored">
+    <Panel title="Your API keys" subtitle="saved in this browser (per user), sent with each run, never stored on our servers">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="openaiApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
@@ -121,7 +121,7 @@ export function ApiKeysPanel({
         </div>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-        The key itself is never stored &ndash; only a fingerprint and its last 4 characters, so usage can be tracked against its limit. Cleared when you reload the page.
+        On our servers the key itself is never stored &ndash; only a fingerprint and its last 4 characters, so usage can be tracked against its limit. The key is saved in this browser (localStorage) so you don&rsquo;t re-enter it each run; clear the field to remove it.
       </p>
     </Panel>
   );

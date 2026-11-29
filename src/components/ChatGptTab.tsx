@@ -119,10 +119,37 @@ const initialState: RunState = {
 
 export function ChatGptTab() {
   const [state, setState] = useState<RunState>(initialState);
-  // API keys are entered in Settings and kept for the session only (never persisted); each run includes them.
+  // API keys are entered in Settings and remembered in this browser only (localStorage, per-user — never sent to our
+  // servers except as the per-run key). Loaded after mount so the server and first client render agree.
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [serpApiKey, setSerpApiKey] = useState("");
+  const keysLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const o = localStorage.getItem("abm.openaiApiKey");
+      const s = localStorage.getItem("abm.serpApiKey");
+      if (o) setOpenaiApiKey(o);
+      if (s) setSerpApiKey(s);
+    } catch {}
+    keysLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!keysLoaded.current) return;
+    try {
+      if (openaiApiKey) localStorage.setItem("abm.openaiApiKey", openaiApiKey);
+      else localStorage.removeItem("abm.openaiApiKey");
+    } catch {}
+  }, [openaiApiKey]);
+  useEffect(() => {
+    if (!keysLoaded.current) return;
+    try {
+      if (serpApiKey) localStorage.setItem("abm.serpApiKey", serpApiKey);
+      else localStorage.removeItem("abm.serpApiKey");
+    } catch {}
+  }, [serpApiKey]);
   const [projectRunNote, setProjectRunNote] = useState<string | null>(null);
+  // The project currently being run (set by "Run this project"); it replaces the manual form so nothing is re-entered.
+  const [projectRun, setProjectRun] = useState<{ brandName: string; prompts: number } | null>(null);
   const [serpLocation, setSerpLocation] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   // Read through useSearchParams (not window) so the server render and the first client render agree.
@@ -282,6 +309,7 @@ export function ChatGptTab() {
   const handleRunProject = useCallback(
     (project: PitchProject) => {
       setProjectRunNote(null);
+      setProjectRun({ brandName: project.brandName, prompts: project.prompts.length });
       setView("run");
       void handleSubmit(
         {
@@ -378,7 +406,24 @@ export function ChatGptTab() {
 
       <ExportContext.Provider value={exportInfo}>
       <div className={view === "run" ? "flex flex-col gap-6" : "hidden"}>
-      <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} />
+      {projectRun ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3" style={{ borderColor: "var(--series-1)", background: "var(--page-plane)" }}>
+          <span className="text-sm" style={{ color: "var(--text-primary)" }}>
+            Running project <strong>{projectRun.brandName}</strong> — {projectRun.prompts} saved prompt{projectRun.prompts === 1 ? "" : "s"} on ChatGPT{serpApiKey.trim() ? " and Google AI Overview" : ""}. No need to re-enter anything.
+          </span>
+          <button
+            type="button"
+            onClick={() => setProjectRun(null)}
+            disabled={state.running}
+            className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+            style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}
+          >
+            Start a manual analysis instead
+          </button>
+        </div>
+      ) : (
+        <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} />
+      )}
 
       {projectRunNote ? (
         <div className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: "var(--border-hairline)", background: "var(--page-plane)", color: "var(--text-secondary)" }}>

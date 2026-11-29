@@ -32,8 +32,8 @@ const inputStyle: React.CSSProperties = {
 export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings, openaiApiKey, serpApiKey }: AnalyzeFormProps) {
   // Proposal Pitching is always brand mode (a target brand + the pitch report); the old Regional market mode is gone.
   const mode: AnalysisMode = "brand";
-  const [seedPrompt, setSeedPrompt] = useState("Top beachfront hotel");
-  const [locations, setLocations] = useState<string[]>(["Da Nang"]);
+  const [seedPrompt, setSeedPrompt] = useState("");
+  const [locations, setLocations] = useState<string[]>([]);
   const [locationDraft, setLocationDraft] = useState("");
   const [compareLocal, setCompareLocal] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -109,12 +109,9 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       className="flex flex-col gap-4 rounded-lg border p-4"
       style={{ borderColor: "var(--border-hairline)", background: "var(--surface-1)" }}
     >
-      {(!openaiApiKey.trim() && !settings?.serverKey) || !serpApiKey.trim() ? (
+      {!openaiApiKey.trim() && !settings?.serverKey ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-hairline)", background: "var(--page-plane)", color: "var(--text-secondary)" }}>
-          <span>
-            {!openaiApiKey.trim() && !settings?.serverKey ? "No OpenAI key: answers are simulated. " : ""}
-            {!serpApiKey.trim() ? "No SerpApi key: Google AI Overview is skipped." : ""}
-          </span>
+          <span>No OpenAI key: answers are simulated.</span>
           <button type="button" onClick={onOpenSettings} className="font-medium underline" style={{ color: "var(--series-1)" }}>
             Add keys in Settings
           </button>

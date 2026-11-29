@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  let body: { url?: string; openaiKey?: string; locationHint?: string };
+  let body: { url?: string; openaiKey?: string; locationHint?: string; count?: number };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   const url = body.url?.trim();
   if (!url) return Response.json({ error: "Enter a website URL" }, { status: 400 });
   try {
-    const proposal = await propose(url, body.openaiKey?.trim() || undefined, body.locationHint?.trim() || undefined);
+    const proposal = await propose(url, body.openaiKey?.trim() || undefined, body.locationHint?.trim() || undefined, body.count);
     return Response.json(proposal);
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : "Couldn't read that site" }, { status: 502 });

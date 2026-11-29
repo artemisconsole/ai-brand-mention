@@ -44,9 +44,11 @@ function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: 
   const [failed, setFailed] = useState(false);
   const img = useRef<HTMLImageElement>(null);
   // An image that failed before the page became interactive never reports its error: check once after mounting.
+  // Only treat a genuinely broken load (no pixels) as "no icon" — a real favicon may be as small as 16px, so a
+  // size threshold wrongly discarded many valid icons.
   useEffect(() => {
     const el = img.current;
-    if (el && el.complete && el.naturalWidth <= 16) queueMicrotask(() => setFailed(true));
+    if (el && el.complete && el.naturalWidth === 0) queueMicrotask(() => setFailed(true));
   }, []);
   const box: CSSProperties = { width: size, height: size, minWidth: size };
   if (domain && !failed) {
@@ -59,9 +61,8 @@ function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: 
         title={name}
         style={box}
         className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]"
-        // No icon: an error, or Google's 16-pixel default globe.
         onError={() => setFailed(true)}
-        onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setFailed(true)}
+        onLoad={(e) => e.currentTarget.naturalWidth === 0 && setFailed(true)}
       />
     );
   }
@@ -247,8 +248,8 @@ function EngineChip({ engine, state }: { engine: Engine; state: Gap["engines"][n
         ? "border-[var(--pr-ink)] text-[var(--pr-ink)]"
         : "border-dashed border-[var(--pr-line)] text-[var(--pr-muted)]";
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] ${cls}`} title={`${ENGINE_LABEL[engine]}: ${text}`}>
-      <EngineMark engine={engine} size={12} off={state !== "named"} />
+    <span className={`inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${cls}`} title={`${ENGINE_LABEL[engine]}: ${text}`}>
+      <EngineMark engine={engine} size={10} off={state !== "named"} />
       {label} {state === "named" ? "✓" : state === "not-named" ? "✕" : "–"}
     </span>
   );
@@ -309,7 +310,7 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
               {view === "all" && <td className="py-2.5 pr-2 tabular-nums text-[var(--pr-muted)]">{g.idx + 1}</td>}
               <td className="py-2.5 pr-3">{g.prompt}</td>
               <td className="py-2.5 pr-3">
-                <span className="flex flex-col gap-1">
+                <span className="flex flex-col items-start gap-1">
                   {g.engines.map((e) => (
                     <EngineChip key={e.engine} engine={e.engine} state={e.state} />
                   ))}
@@ -317,9 +318,9 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
               </td>
               <td className="py-2.5 pr-3">
                 {g.named.length ? (
-                  <span className="flex items-center gap-1" title={g.named.map((n) => n.name).join(", ")}>
+                  <span className="flex flex-wrap items-center gap-1.5" title={g.named.map((n) => n.name).join(", ")}>
                     {g.named.map((n) => (
-                      <BrandMark key={n.name} name={n.name} domain={n.domain} colour={colours.get(n.name) ?? theme.other} size={22} />
+                      <BrandMark key={n.name} name={n.name} domain={n.domain} colour={colours.get(n.name) ?? theme.other} size={18} />
                     ))}
                     {g.more > 0 && <span className="text-xs text-[var(--pr-muted)]">+{g.more}</span>}
                   </span>
@@ -445,7 +446,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                     <span>{pitch.brandName}: GEO visibility snapshot</span>
                   </h1>
                   <p className="mt-1 text-xs text-[var(--pr-muted)]">
-                    {pitch.domain} · {countries} · {pitch.profile.category}
+                    {[pitch.domain, countries, pitch.profile.category].filter(Boolean).join(" · ")}
                   </p>
                   <hr className="my-4 border-[var(--pr-line)]" />
                   <p className="text-[15px] leading-relaxed">{summarySentences(m, countries, date)}</p>
@@ -502,16 +503,16 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                         const rank = m.brands.indexOf(b) + 1;
                         return (
                           <tr key={b.name} className={b.isTarget ? "font-semibold" : ""}>
-                            <td className={`border-t border-[var(--pr-line)] py-3 pr-2 tabular-nums text-[var(--pr-muted)] ${b.isTarget ? "rounded-l-lg bg-[var(--pr-soft)] pl-2" : ""}`}>{rank}</td>
-                            <td className={`border-t border-[var(--pr-line)] py-3 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
+                            <td className={`border-t border-[var(--pr-line)] py-4 pr-2 tabular-nums text-[var(--pr-muted)] ${b.isTarget ? "rounded-l-lg bg-[var(--pr-soft)] pl-2" : ""}`}>{rank}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-4 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
                               <span className="flex items-center gap-2.5">
                                 <BrandMark name={b.name} domain={b.domain} colour={colours.get(b.name)!} />
                                 <span className="truncate">{b.name}</span>
                                 {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
                               </span>
                             </td>
-                            <td className={`border-t border-[var(--pr-line)] py-3 px-3 text-right tabular-nums ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>{pct(b.visibility)}</td>
-                            <td className={`border-t border-[var(--pr-line)] py-3 pl-3 text-right tabular-nums ${b.isTarget ? "rounded-r-lg bg-[var(--pr-soft)] pr-2" : ""}`}>{pct(b.shareOfVoice)}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-4 px-3 text-right tabular-nums ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>{pct(b.visibility)}</td>
+                            <td className={`border-t border-[var(--pr-line)] py-4 pl-3 text-right tabular-nums ${b.isTarget ? "rounded-r-lg bg-[var(--pr-soft)] pr-2" : ""}`}>{pct(b.shareOfVoice)}</td>
                           </tr>
                         );
                       })}
@@ -559,7 +560,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>
                     <strong className="font-semibold text-[var(--pr-ink)]">How this was measured.</strong> {m.prompts} unbranded buyer prompts were each asked once
-                    {m.answered.google_ai > 0 ? " on ChatGPT and on Google AI Overview" : " on ChatGPT"}, asked from {countries} ({(pitch.profile.languages ?? [pitch.profile.market.language]).join(", ")}) on {date}. ChatGPT
+                    {m.answered.google_ai > 0 ? " on ChatGPT and on Google AI Overview" : " on ChatGPT"}{countries ? ` from ${countries}` : ""} ({(pitch.profile.languages ?? [pitch.profile.market.language]).join(", ")}) on {date}. ChatGPT
                     answered {m.answered.chatgpt} prompts{m.answered.google_ai > 0 ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}
                     {m.failed.chatgpt + m.failed.google_ai > 0 ? `; ${m.failed.chatgpt + m.failed.google_ai} answers couldn't be fetched and are left out` : ""}. Visibility is the
                     share of answers that name a brand; share of voice is a brand&apos;s share of all brand mentions. AI answers change from one asking to the next, so
