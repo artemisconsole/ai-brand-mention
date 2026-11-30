@@ -55,18 +55,33 @@ function clientDomain(input: PitchInput): string | null {
   return host && host.includes(".") ? host.toLowerCase() : null;
 }
 
-/** A strict, last-resort favicon source: a competitor gets a site only when its normalised name EXACTLY equals a
- * cited site's registrable label (the part before the first dot). Looser matching produced wrong icons (e.g. a brand
- * mentioned on a google.com result page getting Google's favicon), so it was removed in favour of the resolved map. */
-function inferCompetitorDomains(names: string[], sources: Array<{ domain: string; title: string | null }>): Map<string, string> {
-  const cands = sources
-    .map((s) => ({ domain: s.domain, label: normName((s.domain || "").replace(/^www\./, "").split(".")[0] ?? "") }))
-    .filter((c) => c.domain && c.label.length >= 4);
+// Corporate/industry words dropped when matching a brand name to its website (so "Capital World Group" matches
+// capitalworldgroup.com and "Viet Tien Garment Corporation" matches viettien...). Kept short to avoid over-stripping.
+const BRAND_STOPWORDS = new Set([
+  "the", "and", "corporation", "corp", "company", "co", "group", "holdings", "holding", "jsc", "inc", "incorporated",
+  "ltd", "limited", "llc", "plc", "enterprise", "enterprises", "international", "intl", "vietnam", "vn",
+  "garment", "garments", "textile", "textiles", "apparel", "clothing", "fashion", "manufacturing",
+  "cruise", "cruises", "hotel", "hotels", "resort", "resorts", "spa", "travel", "tours",
+]);
+const brandCore = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !BRAND_STOPWORDS.has(w)).join("");
+const domainLabel = (domain: string) => normName((domain || "").replace(/^www\./, "").split(".")[0] ?? "");
+
+/** Map each brand name to a cited site's domain, matching the brand's name (and its stripped core) against the
+ * cited domain's registrable label only — never the citation's title, which points at the citing site, not the brand.
+ * This resolves the brand and competitors whose own site the AI cited (the common case), with real domains. */
+function citationDomainMap(names: string[], sources: Array<{ domain: string }>): Map<string, string> {
+  const cands = [...new Set(sources.map((s) => s.domain).filter(Boolean))]
+    .map((domain) => ({ domain, label: domainLabel(domain) }))
+    .filter((c) => c.label.length >= 3);
   const out = new Map<string, string>();
   for (const name of names) {
-    const key = normName(name);
-    if (key.length < 4) continue;
-    const hit = cands.find((c) => c.label === key);
+    const full = normName(name);
+    const core = brandCore(name);
+    if (full.length < 4 && core.length < 4) continue;
+    const hit =
+      cands.find((c) => c.label === full || c.label === core) ??
+      cands.find((c) => c.label.length >= 6 && (full.includes(c.label) || c.label.includes(full))) ??
+      cands.find((c) => core.length >= 6 && c.label.length >= 6 && (core.includes(c.label) || c.label.includes(core)));
     if (hit) out.set(name, hit.domain);
   }
   return out;
@@ -127,15 +142,18 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   // Competitors are the named businesses that aren't the client; the client is tracked by subject match.
   const src: LeaderboardEntry[] = input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands;
   const competitors = src.filter((e) => !matchesBrand(e.name, input.brandTerms) && !matchesBrand(e.brand, input.brandTerms));
-  // Favicons: prefer the resolved website map (reliable), then a strict citation match, else null (clean initials).
-  const compDomains = inferCompetitorDomains(
-    competitors.map((e) => e.name),
+  // Favicons come from each brand's domain via Google's favicon service (the proven path — it already renders the
+  // citation favicons). Domain priority: the citation the AI gave (real, free) → the GPT-resolved map → the client's
+  // own URL for the tracked brand. This applies to the tracked brand too, which was previously skipped.
+  const citeDomains = citationDomainMap(
+    [brand, ...competitors.map((e) => e.name)],
     input.results.flatMap((r) => r.aiOverview?.sources ?? []),
   );
-  const targetDomain = clientDomain(input) ?? domainForName(brand, input.brandDomains);
+  const resolve = (name: string) => citeDomains.get(name) ?? domainForName(name, input.brandDomains);
+  const targetDomain = clientDomain(input) ?? resolve(brand);
   const brands: BrandInfo[] = [
     { name: brand, domain: targetDomain, favicon: faviconForName(brand, input.brandFavicons), isTarget: true },
-    ...competitors.map((e) => ({ name: e.name, domain: domainForName(e.name, input.brandDomains) ?? compDomains.get(e.name) ?? null, favicon: faviconForName(e.name, input.brandFavicons), isTarget: false })),
+    ...competitors.map((e) => ({ name: e.name, domain: resolve(e.name) ?? null, favicon: faviconForName(e.name, input.brandFavicons), isTarget: false })),
   ];
 
   const answers: AnswerRow[] = [];

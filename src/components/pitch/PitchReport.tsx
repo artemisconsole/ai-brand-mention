@@ -41,29 +41,29 @@ function initials(name: string) {
 
 /** A site's favicon (Google's favicon service), or the brand's initials when it has no website or no real icon. */
 function BrandMark({ name, domain, favicon, colour, size = 20 }: { name: string; domain: string | null; favicon?: string | null; colour: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
-  const img = useRef<HTMLImageElement>(null);
+  // Two independent failure states so a broken site-favicon falls through to the Google service, then to initials.
+  const [faviconFailed, setFaviconFailed] = useState(false);
+  const [domainFailed, setDomainFailed] = useState(false);
   const box: CSSProperties = { width: size, height: size, minWidth: size };
-  // Preferred: the brand's own favicon fetched from its website. Render it as-is (any size), fall back on error only.
-  if (favicon && !failed) {
+  // Preferred when set: the brand's own favicon from its website. Render as-is (any size), fall through on error.
+  if (favicon && !faviconFailed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img ref={img} src={favicon} alt="" title={name} style={box} className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]" onError={() => setFailed(true)} />
+      <img src={favicon} alt="" title={name} style={box} className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]" onError={() => setFaviconFailed(true)} />
     );
   }
-  // Fallback: Google's favicon service for a resolved domain (its 16px default globe means "no icon").
-  if (domain && !failed) {
+  // Google's favicon service for the resolved domain (the proven path; its 16px default globe means "no icon").
+  if (domain && !domainFailed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        ref={img}
         src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
         alt=""
         title={name}
         style={box}
         className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]"
-        onError={() => setFailed(true)}
-        onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setFailed(true)}
+        onError={() => setDomainFailed(true)}
+        onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setDomainFailed(true)}
       />
     );
   }

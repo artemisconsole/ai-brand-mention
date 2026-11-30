@@ -296,9 +296,11 @@ export function ChatGptTab() {
       const detail = buildPitchDetail(baseInput, "hop");
       const m = detail?.report?.metrics;
       const names = m ? Array.from(new Set(m.brands.map((b) => b.name).filter(Boolean))) : [brand].filter(Boolean);
+      // The domains the AI cited are strong candidates for the brands' own sites.
+      const candidateDomains = Array.from(new Set(cap.results.flatMap((r) => (r.aiOverview?.sources ?? []).map((s) => s.domain).filter(Boolean))));
       const [sites, copyRes] = await Promise.all([
         names.length
-          ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, openaiKey: body.openaiApiKey }) })
+          ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, candidateDomains, openaiKey: body.openaiApiKey }) })
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           : Promise.resolve(null),
