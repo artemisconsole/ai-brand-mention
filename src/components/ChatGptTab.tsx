@@ -84,6 +84,8 @@ interface RunState {
   cost: RunCost | null;
   prompt: string;
   startedAt: string;
+  /** Resolved website per brand name (for report favicons), filled in after the run finishes. */
+  brandDomains: Record<string, string>;
 }
 
 type View = "projects" | "run" | "usage" | "settings";
@@ -115,6 +117,7 @@ const initialState: RunState = {
   cost: null,
   prompt: "",
   startedAt: "",
+  brandDomains: {},
 };
 
 export function ChatGptTab() {
@@ -241,6 +244,27 @@ export function ChatGptTab() {
     setState((s) => ({ ...s, running: false }));
     void reload();
 
+    // Resolve each named brand's website once (reliable favicons), and keep it in state for the live report and
+    // baked into the saved run. The endpoint returns {} without a usable key, so the report just shows initials.
+    let brandDomains: Record<string, string> = {};
+    if (cap.leaderboard) {
+      const lb = cap.leaderboard.entries.length ? cap.leaderboard.entries : cap.leaderboard.brands;
+      const names = Array.from(new Set([brand, ...lb.map((e) => e.name)].map((n) => n.trim()).filter(Boolean)));
+      if (names.length) {
+        try {
+          const dr = await fetch("/api/pitch/brand-domains", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ names, openaiKey: body.openaiApiKey }),
+          });
+          if (dr.ok) brandDomains = ((await dr.json())?.domains ?? {}) as Record<string, string>;
+        } catch {
+          // Favicons stay as initials; not worth surfacing.
+        }
+      }
+      setState((s) => ({ ...s, brandDomains }));
+    }
+
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
     if (projectForSave && cap.summary && cap.leaderboard) {
       const input: PitchInput = {
@@ -252,6 +276,7 @@ export function ChatGptTab() {
         model: cap.summary.model,
         summary: cap.summary,
         leaderboard: cap.leaderboard,
+        brandDomains,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -469,6 +494,7 @@ export function ChatGptTab() {
                   summary,
                   leaderboard: state.leaderboard,
                   results: state.results,
+                  brandDomains: state.brandDomains,
                 }}
               />
             ) : null}

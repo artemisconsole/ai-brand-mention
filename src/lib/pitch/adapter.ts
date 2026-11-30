@@ -19,6 +19,19 @@ export interface PitchInput {
   summary: AnalysisSummary;
   leaderboard: Leaderboard | null;
   results: PromptResult[];
+  /** Official website per brand name (resolved once per run), so the report can show real favicons. */
+  brandDomains?: Record<string, string>;
+}
+
+const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The resolved website for a brand name (normalised match), or null. */
+function domainForName(name: string, domains: Record<string, string> | undefined): string | null {
+  if (!domains) return null;
+  const key = normName(name);
+  if (!key) return null;
+  for (const [n, d] of Object.entries(domains)) if (d && normName(n) === key) return d.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase();
+  return null;
 }
 
 /** For a domain/URL subject, the host (so the report shows the site's favicon); for a brand name, null. */
@@ -29,22 +42,18 @@ function clientDomain(input: PitchInput): string | null {
   return host && host.includes(".") ? host.toLowerCase() : null;
 }
 
-/** Infer a website for each competitor from the Google AI Overview citations, so the report can show their favicons.
- * A match needs the competitor's normalised name to equal, or confidently contain / be contained by, a cited site's
- * registrable label (the part before the first dot) or appear in that citation's title. */
+/** A strict, last-resort favicon source: a competitor gets a site only when its normalised name EXACTLY equals a
+ * cited site's registrable label (the part before the first dot). Looser matching produced wrong icons (e.g. a brand
+ * mentioned on a google.com result page getting Google's favicon), so it was removed in favour of the resolved map. */
 function inferCompetitorDomains(names: string[], sources: Array<{ domain: string; title: string | null }>): Map<string, string> {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const cands = sources
-    .map((s) => ({ domain: s.domain, label: norm(s.domain.replace(/^www\./, "").split(".")[0] ?? ""), title: norm(s.title ?? "") }))
-    .filter((c) => c.domain && c.label);
+    .map((s) => ({ domain: s.domain, label: normName((s.domain || "").replace(/^www\./, "").split(".")[0] ?? "") }))
+    .filter((c) => c.domain && c.label.length >= 4);
   const out = new Map<string, string>();
   for (const name of names) {
-    const key = norm(name);
+    const key = normName(name);
     if (key.length < 4) continue;
-    const hit =
-      cands.find((c) => c.label === key) ??
-      cands.find((c) => c.label.length >= 5 && (key.includes(c.label) || c.label.includes(key))) ??
-      cands.find((c) => c.title.length >= 5 && c.title.includes(key));
+    const hit = cands.find((c) => c.label === key);
     if (hit) out.set(name, hit.domain);
   }
   return out;
@@ -105,13 +114,15 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   // Competitors are the named businesses that aren't the client; the client is tracked by subject match.
   const src: LeaderboardEntry[] = input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands;
   const competitors = src.filter((e) => !matchesBrand(e.name, input.brandTerms) && !matchesBrand(e.brand, input.brandTerms));
+  // Favicons: prefer the resolved website map (reliable), then a strict citation match, else null (clean initials).
   const compDomains = inferCompetitorDomains(
     competitors.map((e) => e.name),
     input.results.flatMap((r) => r.aiOverview?.sources ?? []),
   );
+  const targetDomain = clientDomain(input) ?? domainForName(brand, input.brandDomains);
   const brands: BrandInfo[] = [
-    { name: brand, domain: clientDomain(input), isTarget: true },
-    ...competitors.map((e) => ({ name: e.name, domain: compDomains.get(e.name) ?? null, isTarget: false })),
+    { name: brand, domain: targetDomain, isTarget: true },
+    ...competitors.map((e) => ({ name: e.name, domain: domainForName(e.name, input.brandDomains) ?? compDomains.get(e.name) ?? null, isTarget: false })),
   ];
 
   const answers: AnswerRow[] = [];
@@ -148,12 +159,12 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   }
   const topSources = [...srcCount.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([domain, count]) => ({ domain, count }));
 
-  const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: clientDomain(input) ?? "" });
+  const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: targetDomain ?? "" });
   const finishedAt = (input.startedAt && Date.parse(input.startedAt)) || Date.now();
 
   return {
     brandName: brand,
-    domain: clientDomain(input),
+    domain: targetDomain,
     agency,
     profile: {
       category: "",

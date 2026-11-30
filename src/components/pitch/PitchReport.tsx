@@ -310,7 +310,7 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
               {view === "all" && <td className="py-2.5 pr-2 tabular-nums text-[var(--pr-muted)]">{g.idx + 1}</td>}
               <td className="py-2.5 pr-3">{g.prompt}</td>
               <td className="py-2.5 pr-3">
-                <span className="flex flex-col items-start gap-1">
+                <span className="flex flex-wrap items-center gap-1">
                   {g.engines.map((e) => (
                     <EngineChip key={e.engine} engine={e.engine} state={e.state} />
                   ))}
@@ -366,6 +366,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
     ...(others > 0 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined }] : []),
   ];
   const table = m.brands.slice(0, 10);
+  const maxVis = Math.max(...table.map((b) => b.visibility), 0.0001);
   if (!table.some((b) => b.isTarget)) table.push(m.target);
   const style = {
     "--pr-you": theme.you,
@@ -494,8 +495,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                       <tr className="text-left text-xs text-[var(--pr-muted)]">
                         <th className="w-9 pb-3 pr-2 font-medium">#</th>
                         <th className="pb-3 pr-4 font-medium">Brand</th>
-                        <th className="w-28 pb-3 px-3 text-right font-medium">Visibility</th>
-                        <th className="w-20 pb-3 pl-3 text-right font-medium">SOV</th>
+                        <th className="pb-3 px-3 font-medium">Visibility</th>
+                        <th className="w-16 pb-3 pl-3 text-right font-medium">SOV</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -504,14 +505,22 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                         return (
                           <tr key={b.name} className={b.isTarget ? "font-semibold" : ""}>
                             <td className={`border-t border-[var(--pr-line)] py-4 pr-2 tabular-nums text-[var(--pr-muted)] ${b.isTarget ? "rounded-l-lg bg-[var(--pr-soft)] pl-2" : ""}`}>{rank}</td>
-                            <td className={`border-t border-[var(--pr-line)] py-4 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
+                            <td className={`w-0 whitespace-nowrap border-t border-[var(--pr-line)] py-4 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
                               <span className="flex items-center gap-2.5">
                                 <BrandMark name={b.name} domain={b.domain} colour={colours.get(b.name)!} />
-                                <span className="truncate">{b.name}</span>
+                                <span className="max-w-[220px] truncate">{b.name}</span>
                                 {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
                               </span>
                             </td>
-                            <td className={`border-t border-[var(--pr-line)] py-4 px-3 text-right tabular-nums ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>{pct(b.visibility)}</td>
+                            {/* A visibility bar fills the space between the name and the figures, so the ranking reads at a glance. */}
+                            <td className={`border-t border-[var(--pr-line)] py-4 px-3 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
+                              <span className="flex items-center gap-3">
+                                <span className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: "rgba(0,0,0,0.07)" }}>
+                                  <span className="pr-ink block h-full rounded-full" style={{ width: `${Math.max(3, Math.round((maxVis ? b.visibility / maxVis : 0) * 100))}%`, background: colours.get(b.name)! }} />
+                                </span>
+                                <span className="w-12 shrink-0 text-right tabular-nums">{pct(b.visibility)}</span>
+                              </span>
+                            </td>
                             <td className={`border-t border-[var(--pr-line)] py-4 pl-3 text-right tabular-nums ${b.isTarget ? "rounded-r-lg bg-[var(--pr-soft)] pr-2" : ""}`}>{pct(b.shareOfVoice)}</td>
                           </tr>
                         );
