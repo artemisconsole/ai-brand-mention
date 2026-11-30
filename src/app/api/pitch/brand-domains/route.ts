@@ -1,11 +1,17 @@
 import type { NextRequest } from "next/server";
 import { getOpenAIClient, isMockMode } from "@/lib/openai";
+import { findOfficialSite } from "@/lib/aiOverview";
+import { recordSerpSearches } from "@/lib/serp/usage";
 
-/** For each brand: find its official website with ChatGPT (grounded in the domains the AI cited for this topic), then
- * fetch that website and read its real favicon. Returns {domains, favicons}; the report renders the favicon URL, with
- * Google's favicon service and then initials as fallbacks. Empty without a key (mock). */
+/** For each brand: find its official website with ChatGPT (grounded in the domains the AI cited for this topic), with
+ * a SerpApi search as a last resort for brands ChatGPT doesn't know, then fetch that website and read its real
+ * favicon. Returns {domains, favicons}; the report renders the favicon URL, with Google's favicon service and then
+ * initials as fallbacks. Empty without a key (mock). */
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+/** Cap the SerpApi lookups per report so favicon resolution can't quietly burn SerpApi credits. */
+const MAX_SERP_LOOKUPS = 12;
 
 const UA = "Mozilla/5.0 (compatible; PitchBot/1.0; +https://ai-brand-mention.vercel.app)";
 
@@ -42,7 +48,7 @@ async function faviconUrl(domain: string): Promise<string> {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { names?: unknown; candidateDomains?: unknown; openaiKey?: string };
+  let body: { names?: unknown; candidateDomains?: unknown; openaiKey?: string; serpApiKey?: string };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -96,6 +102,22 @@ export async function POST(req: NextRequest) {
     }
   } catch {
     return Response.json({ domains: {}, favicons: {} });
+  }
+
+  // Last resort for brands ChatGPT didn't resolve: find the official website with a SerpApi search (capped).
+  const serpApiKey = body.serpApiKey?.trim() || undefined;
+  const unresolved = names.filter((n) => !domains[n]).slice(0, MAX_SERP_LOOKUPS);
+  if (unresolved.length) {
+    let searches = 0;
+    const found = await Promise.all(
+      unresolved.map(async (n) => {
+        const d = await findOfficialSite(n, { serpApiKey });
+        searches++;
+        return [n, d] as const;
+      })
+    );
+    for (const [n, d] of found) if (d) domains[n] = d;
+    if (searches > 0) await recordSerpSearches(serpApiKey, searches);
   }
 
   // Fetch each resolved site for its real favicon (parallel; failures fall back to /favicon.ico).

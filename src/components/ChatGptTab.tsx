@@ -300,7 +300,7 @@ export function ChatGptTab() {
       const candidateDomains = Array.from(new Set(cap.results.flatMap((r) => (r.aiOverview?.sources ?? []).map((s) => s.domain).filter(Boolean))));
       const [sites, copyRes] = await Promise.all([
         names.length
-          ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, candidateDomains, openaiKey: body.openaiApiKey }) })
+          ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, candidateDomains, openaiKey: body.openaiApiKey, serpApiKey: body.serpApiKey }) })
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           : Promise.resolve(null),

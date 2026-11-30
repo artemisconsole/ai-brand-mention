@@ -75,6 +75,47 @@ export async function fetchAiOverview(query: string, opts: { serpApiKey?: string
   return getSharedRotator().run((key) => fetchWithKey(query, country, language, key));
 }
 
+// Directories, marketplaces and social/reference sites that are never a brand's own official website.
+const NON_OFFICIAL =
+  /(?:^|\.)(facebook|instagram|linkedin|twitter|x|youtube|tiktok|threads|pinterest|reddit|wikipedia|wikimedia|fandom|crunchbase|bloomberg|reuters|forbes|zoominfo|dnb|yelp|tripadvisor|booking|agoda|expedia|trivago|amazon|alibaba|aliexpress|made-in-china|globalsources|glassdoor|indeed|yellowpages|europages|google|googleusercontent|maps|apple|play\.google|vietnamcredit|vietstock|cafef|cophieu68|hsx|hnx|tradingview|opencorporates)\.[a-z.]+$/i;
+
+function hostFrom(link: string): string | null {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+async function findSiteWithKey(name: string, country: string, language: string, apiKey: string): Promise<string | null> {
+  const page = (await serpGet({ engine: "google", q: `${name} official website`, gl: country, hl: language, num: "10" }, apiKey)) as {
+    knowledge_graph?: { website?: string };
+    organic_results?: Array<{ link?: string }>;
+  };
+  const kg = page.knowledge_graph?.website ? hostFrom(page.knowledge_graph.website) : null;
+  if (kg && !NON_OFFICIAL.test(kg)) return kg;
+  for (const r of page.organic_results ?? []) {
+    const h = r.link ? hostFrom(r.link) : null;
+    if (h && !NON_OFFICIAL.test(h)) return h;
+  }
+  return null;
+}
+
+/** Find a brand's official website domain via SerpApi (knowledge-graph website, else the first non-directory organic
+ * result). One SerpApi credit per call. Returns null when nothing suitable is found or SerpApi isn't configured. */
+export async function findOfficialSite(name: string, opts: { serpApiKey?: string; country?: string; language?: string } = {}): Promise<string | null> {
+  const country = (opts.country || "us").toLowerCase();
+  const language = (opts.language || "en").toLowerCase();
+  const userKey = opts.serpApiKey?.trim();
+  try {
+    if (userKey) return await findSiteWithKey(name, country, language, userKey);
+    if (!hasServerApiKeys()) return null;
+    return await getSharedRotator().run((key) => findSiteWithKey(name, country, language, key));
+  } catch {
+    return null;
+  }
+}
+
 const MOCK_SITES = ["tripadvisor.com", "booking.com", "lonelyplanet.com", "agoda.com", "vinpearl.com", "reddit.com", "theculturetrip.com"];
 
 /** A stand-in AI Overview for mock mode, so the two-engine report can be seen without a SerpApi key. */
