@@ -33,7 +33,10 @@ async function fetchPageText(url: string): Promise<{ title: string; text: string
   return { title, text };
 }
 
-const SYSTEM = "You set up an AI-visibility pitch for a business from its website. Reply with JSON only, no prose.";
+const SYSTEM =
+  "You set up an AI-visibility pitch for a business from its website. The buyer prompts you write must be commercial, " +
+  "bottom-of-funnel questions a near-ready buyer asks when comparing, reviewing and choosing what to buy or book - not " +
+  "informational or blog-style topics. Reply with JSON only, no prose.";
 const asStrings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, max) : []);
 
 /** How many buyer prompts to propose; kept to a sensible range. */
@@ -58,7 +61,9 @@ export async function propose(url: string, openaiKey: string | undefined, locati
     `- brandName: the business name as customers say it\n` +
     `- category: a short category, e.g. "Luxury hotel in Da Nang"\n` +
     `- competitors: 4 to 6 real competitor business names in the same category and location\n` +
-    `- prompts: exactly ${n} natural buyer questions a customer would ask ChatGPT or Google when choosing in this category${locationHint ? ` in ${locationHint}` : ""}, with no brand names in them`;
+    `- prompts: exactly ${n} commercial, high-intent buyer questions someone close to purchasing would ask ChatGPT or Google when choosing a provider/product in this category${locationHint ? ` in ${locationHint}` : ""}. ` +
+    `Focus on bottom-of-funnel and near-bottom-of-funnel intent: comparisons ("best", "top", "X vs Y"), reviews and ratings, price and value for money, where to buy / book / order, deals and discounts, recommendations and shortlists, and "worth it / which should I choose" decisions. ` +
+    `Avoid purely informational, how-to, definition or blog-style questions. Write them the way a real buyer phrases them, with no brand names in them.`;
 
   const resp = await client.chat.completions.create({
     model: "gpt-4o-mini",
@@ -87,26 +92,26 @@ export async function propose(url: string, openaiKey: string | undefined, locati
 function mockProposal(domain: string | null, count = 10): Proposal {
   const name = (domain?.split(".")[0] ?? "Your Brand").replace(/^\w/, (c) => c.toUpperCase());
   const pool = [
-    "Best option in this category for a first-time buyer",
-    "Top recommended providers in this area",
-    "Which brand has the best reviews",
-    "Affordable choice with good quality",
-    "Premium option worth the price",
-    "Best for families",
-    "Best for a special occasion",
-    "Most trusted provider",
-    "Best value for money",
-    "Highly rated alternatives",
-    "Where to go for the best experience",
-    "Which provider has the best service",
-    "Best choice for a group booking",
-    "Top pick for a romantic getaway",
-    "Best eco-friendly option",
-    "Most convenient location",
-    "Best option for last-minute booking",
-    "Which brand do locals recommend",
-    "Best for a first visit",
-    "Highest rated for comfort",
+    "Best providers in this category to buy from",
+    "Top rated options with the best reviews",
+    "Which option is the best value for money",
+    "Where to buy or book this at the best price",
+    "Best deals and discounts available right now",
+    "Most recommended provider to go with",
+    "Cheapest reliable option that is still good quality",
+    "Premium pick that is worth the price",
+    "Best option for a group or bulk order",
+    "Which should I choose between the top options",
+    "Most trusted provider with proven results",
+    "Best option to book for a special occasion",
+    "Highest customer satisfaction and ratings",
+    "Where to order with fast, reliable delivery or service",
+    "Best option for last-minute booking or purchase",
+    "Top choice professionals or locals actually recommend",
+    "Which provider offers the best after-sales support",
+    "Best option that fits a mid-range budget",
+    "Most reputable company to work with long term",
+    "Best overall choice this year",
   ];
   const prompts = Array.from({ length: clampPromptCount(count) }, (_, i) => pool[i % pool.length]);
   return {
