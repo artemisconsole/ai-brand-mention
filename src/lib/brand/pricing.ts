@@ -84,7 +84,7 @@ const OTHER_MODELS: Record<string, { input: number; output: number }> = {
   "gpt-5.4-nano": { input: 0.2, output: 1.25 },
 };
 
-export const DEFAULT_CHATGPT_MODEL = "gpt-5.4-mini";
+export const DEFAULT_CHATGPT_MODEL = "gpt-4o-mini";
 export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
 /** The answers are analysed (mentions, sentiment, claims) with this model, about 5k tokens in and 800 out each. */

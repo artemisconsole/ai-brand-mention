@@ -21,6 +21,10 @@ export interface PitchInput {
   results: PromptResult[];
   /** Official website per brand name (resolved once per run), so the report can show real favicons. */
   brandDomains?: Record<string, string>;
+  /** Absolute favicon URL per brand name (fetched from each site), the primary favicon source. */
+  brandFavicons?: Record<string, string>;
+  /** GPT-written report prose (summary, insight, opportunities); falls back to the computed template when absent. */
+  copy?: { summary?: string; insight?: string; opportunities?: string[] };
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -31,6 +35,15 @@ function domainForName(name: string, domains: Record<string, string> | undefined
   const key = normName(name);
   if (!key) return null;
   for (const [n, d] of Object.entries(domains)) if (d && normName(n) === key) return d.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase();
+  return null;
+}
+
+/** The fetched favicon URL for a brand name (normalised match), or null. */
+function faviconForName(name: string, favicons: Record<string, string> | undefined): string | null {
+  if (!favicons) return null;
+  const key = normName(name);
+  if (!key) return null;
+  for (const [n, u] of Object.entries(favicons)) if (u && normName(n) === key) return u;
   return null;
 }
 
@@ -121,8 +134,8 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   );
   const targetDomain = clientDomain(input) ?? domainForName(brand, input.brandDomains);
   const brands: BrandInfo[] = [
-    { name: brand, domain: targetDomain, isTarget: true },
-    ...competitors.map((e) => ({ name: e.name, domain: domainForName(e.name, input.brandDomains) ?? compDomains.get(e.name) ?? null, isTarget: false })),
+    { name: brand, domain: targetDomain, favicon: faviconForName(brand, input.brandFavicons), isTarget: true },
+    ...competitors.map((e) => ({ name: e.name, domain: domainForName(e.name, input.brandDomains) ?? compDomains.get(e.name) ?? null, favicon: faviconForName(e.name, input.brandFavicons), isTarget: false })),
   ];
 
   const answers: AnswerRow[] = [];
@@ -162,6 +175,13 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: targetDomain ?? "" });
   const finishedAt = (input.startedAt && Date.parse(input.startedAt)) || Date.now();
 
+  // GPT-written prose when present; otherwise the computed template.
+  const base = buildInsight(metrics, brand);
+  const insight = {
+    insight: input.copy?.insight?.trim() || base.insight,
+    opportunities: input.copy?.opportunities?.length ? input.copy.opportunities.slice(0, 3) : base.opportunities,
+  };
+
   return {
     brandName: brand,
     domain: targetDomain,
@@ -172,6 +192,6 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
       countries: input.locations.length ? input.locations : [],
       languages: ["en"],
     },
-    report: { metrics, insight: buildInsight(metrics, brand), topSources, finishedAt },
+    report: { metrics, insight, topSources, finishedAt, summary: input.copy?.summary?.trim() || undefined },
   };
 }

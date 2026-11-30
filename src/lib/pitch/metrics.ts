@@ -13,6 +13,8 @@ import { ENGINES, type Engine } from "./shared";
 export interface BrandInfo {
   name: string;
   domain: string | null;
+  /** Absolute URL of the brand's own favicon (from its website), when resolved. */
+  favicon?: string | null;
   isTarget: boolean;
 }
 
@@ -26,6 +28,7 @@ export interface AnswerRow {
 export interface BrandScore {
   name: string;
   domain: string | null;
+  favicon: string | null;
   isTarget: boolean;
   mentions: number;
   visibility: number;
@@ -38,7 +41,7 @@ export interface Gap {
   prompt: string;
   coverage: number;
   engines: Array<{ engine: Engine; state: "named" | "not-named" | "no-answer" }>;
-  named: Array<{ name: string; domain: string | null }>;
+  named: Array<{ name: string; domain: string | null; favicon?: string | null }>;
   more: number;
 }
 
@@ -109,6 +112,7 @@ export function computeMetrics(input: {
     return {
       name: b.name,
       domain: b.domain,
+      favicon: b.favicon ?? null,
       isTarget: b.name === target.name,
       mentions: m,
       visibility: pct(m, totalAnswered),
@@ -133,7 +137,7 @@ export function computeMetrics(input: {
     const withAnswer = engines.filter((e) => e.state !== "no-answer");
     const freq = new Map<string, number>();
     for (const engine of ENGINES) for (const n of namedIn.get(key(idx, engine)) ?? []) if (n !== target.name) freq.set(n, (freq.get(n) ?? 0) + 1);
-    const others = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n]) => ({ name: n, domain: known.get(n)?.domain ?? null }));
+    const others = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n]) => ({ name: n, domain: known.get(n)?.domain ?? null, favicon: known.get(n)?.favicon ?? null }));
     return {
       idx,
       prompt,

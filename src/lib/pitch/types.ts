@@ -13,6 +13,8 @@ export interface PitchReportData {
   insight: Insight;
   topSources: Array<{ domain: string; count: number }>;
   finishedAt: number;
+  /** GPT-written opening summary; when absent the report computes it from the numbers. */
+  summary?: string;
 }
 
 export interface PitchProfile {

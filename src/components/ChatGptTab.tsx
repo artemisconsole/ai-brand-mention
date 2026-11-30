@@ -17,6 +17,7 @@ import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
+import type { PitchDetail } from "@/lib/pitch/types";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
@@ -86,6 +87,10 @@ interface RunState {
   startedAt: string;
   /** Resolved website per brand name (for report favicons), filled in after the run finishes. */
   brandDomains: Record<string, string>;
+  /** Favicon URL per brand name (fetched from each site). */
+  brandFavicons: Record<string, string>;
+  /** GPT-written report prose, filled in after the run finishes. */
+  copy: { summary?: string; insight?: string; opportunities?: string[] } | null;
 }
 
 type View = "projects" | "run" | "usage" | "settings";
@@ -118,7 +123,33 @@ const initialState: RunState = {
   prompt: "",
   startedAt: "",
   brandDomains: {},
+  brandFavicons: {},
+  copy: null,
 };
+
+/** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
+function reportFacts(detail: PitchDetail) {
+  const m = detail.report!.metrics;
+  const t = m.target;
+  const asP = (v: number) => `${Math.round(v * 100)}%`;
+  return {
+    brand: detail.brandName,
+    location: detail.profile.countries.join(", ") || null,
+    date: new Date(detail.report!.finishedAt).toISOString().slice(0, 10),
+    totalAiAnswers: m.totalAnswered,
+    brandVisibility: asP(t.visibility),
+    brandRank: m.targetRank,
+    brandsNamed: m.brands.length,
+    brandShareOfVoice: asP(t.shareOfVoice),
+    engines: {
+      chatgpt: { answers: m.answered.chatgpt, brandVisibility: asP(t.byEngine.chatgpt) },
+      googleAiOverview: { answers: m.answered.google_ai, brandVisibility: asP(t.byEngine.google_ai) },
+    },
+    competitors: m.brands.filter((b) => !b.isTarget).slice(0, 6).map((b) => ({ name: b.name, visibility: asP(b.visibility), shareOfVoice: asP(b.shareOfVoice) })),
+    gapPrompts: (m.gaps ?? []).slice(0, 8).map((g) => ({ prompt: g.prompt, namedInstead: g.named.map((n) => n.name) })),
+    topCitedSites: detail.report!.topSources.slice(0, 8).map((s) => ({ domain: s.domain, answers: s.count })),
+  };
+}
 
 export function ChatGptTab() {
   const [state, setState] = useState<RunState>(initialState);
@@ -244,25 +275,43 @@ export function ChatGptTab() {
     setState((s) => ({ ...s, running: false }));
     void reload();
 
-    // Resolve each named brand's website once (reliable favicons), and keep it in state for the live report and
-    // baked into the saved run. The endpoint returns {} without a usable key, so the report just shows initials.
+    // Enrich the report: fetch each brand's favicon from its website, and have GPT-5.5 write the summary,
+    // insight and opportunities. Both are baked into the saved run and kept in state for the live report.
+    // Each endpoint returns empty without a usable key, so the report falls back to initials + computed text.
     let brandDomains: Record<string, string> = {};
-    if (cap.leaderboard) {
-      const lb = cap.leaderboard.entries.length ? cap.leaderboard.entries : cap.leaderboard.brands;
-      const names = Array.from(new Set([brand, ...lb.map((e) => e.name)].map((n) => n.trim()).filter(Boolean)));
-      if (names.length) {
-        try {
-          const dr = await fetch("/api/pitch/brand-domains", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ names, openaiKey: body.openaiApiKey }),
-          });
-          if (dr.ok) brandDomains = ((await dr.json())?.domains ?? {}) as Record<string, string>;
-        } catch {
-          // Favicons stay as initials; not worth surfacing.
-        }
-      }
-      setState((s) => ({ ...s, brandDomains }));
+    let brandFavicons: Record<string, string> = {};
+    let copy: RunState["copy"] = null;
+    if (cap.summary && cap.leaderboard) {
+      const baseInput: PitchInput = {
+        brand,
+        brandTerms: brand ? [brand, ...splitList(body.brandAliases)] : [],
+        subjectType: body.subjectType ?? "brand",
+        locations: body.locations ?? [],
+        startedAt,
+        model: cap.summary.model,
+        summary: cap.summary,
+        leaderboard: cap.leaderboard,
+        results: cap.results,
+      };
+      const detail = buildPitchDetail(baseInput, "hop");
+      const m = detail?.report?.metrics;
+      const names = m ? Array.from(new Set(m.brands.map((b) => b.name).filter(Boolean))) : [brand].filter(Boolean);
+      const [sites, copyRes] = await Promise.all([
+        names.length
+          ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, openaiKey: body.openaiApiKey }) })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+        detail && m
+          ? fetch("/api/pitch/report-copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facts: reportFacts(detail), openaiKey: body.openaiApiKey }) })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      brandDomains = (sites?.domains ?? {}) as Record<string, string>;
+      brandFavicons = (sites?.favicons ?? {}) as Record<string, string>;
+      if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
+      setState((s) => ({ ...s, brandDomains, brandFavicons, copy }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
@@ -277,6 +326,8 @@ export function ChatGptTab() {
         summary: cap.summary,
         leaderboard: cap.leaderboard,
         brandDomains,
+        brandFavicons,
+        copy: copy ?? undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -495,6 +546,8 @@ export function ChatGptTab() {
                   leaderboard: state.leaderboard,
                   results: state.results,
                   brandDomains: state.brandDomains,
+                  brandFavicons: state.brandFavicons,
+                  copy: state.copy ?? undefined,
                 }}
               />
             ) : null}

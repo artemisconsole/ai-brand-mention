@@ -40,15 +40,18 @@ function initials(name: string) {
 }
 
 /** A site's favicon (Google's favicon service), or the brand's initials when it has no website or no real icon. */
-function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: string | null; colour: string; size?: number }) {
+function BrandMark({ name, domain, favicon, colour, size = 20 }: { name: string; domain: string | null; favicon?: string | null; colour: string; size?: number }) {
   const [failed, setFailed] = useState(false);
   const img = useRef<HTMLImageElement>(null);
-  // An image that failed before the page became interactive never reports its error: check once after mounting.
-  useEffect(() => {
-    const el = img.current;
-    if (el && el.complete && el.naturalWidth <= 16) queueMicrotask(() => setFailed(true));
-  }, []);
   const box: CSSProperties = { width: size, height: size, minWidth: size };
+  // Preferred: the brand's own favicon fetched from its website. Render it as-is (any size), fall back on error only.
+  if (favicon && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img ref={img} src={favicon} alt="" title={name} style={box} className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]" onError={() => setFailed(true)} />
+    );
+  }
+  // Fallback: Google's favicon service for a resolved domain (its 16px default globe means "no icon").
   if (domain && !failed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -59,7 +62,6 @@ function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: 
         title={name}
         style={box}
         className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]"
-        // No icon: an error, or Google's 16-pixel default globe.
         onError={() => setFailed(true)}
         onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setFailed(true)}
       />
@@ -142,7 +144,7 @@ function VisibilityBars({ rows, colours }: { rows: BrandScore[]; colours: Map<st
         {rows.map((r, i) => (
           <li key={r.name} className="grid grid-cols-[minmax(0,10rem)_1fr] items-center gap-3 text-[13px]">
             <span className="flex min-w-0 items-center gap-2">
-              <BrandMark name={r.name} domain={r.domain} colour={colours.get(r.name)!} />
+              <BrandMark name={r.name} domain={r.domain} favicon={r.favicon} colour={colours.get(r.name)!} />
               <span className={`truncate ${r.isTarget ? "font-semibold" : "text-[var(--pr-muted)]"}`} title={r.name}>
                 {r.name}
               </span>
@@ -219,7 +221,7 @@ function EngineBars({ rows, theme, answered, colours }: { rows: BrandScore[]; th
         {rows.map((r, i) => (
           <li key={r.name} className="text-[13px]">
             <span className="flex min-w-0 items-center gap-2">
-              <BrandMark name={r.name} domain={r.domain} colour={colours.get(r.name) ?? theme.other} size={16} />
+              <BrandMark name={r.name} domain={r.domain} favicon={r.favicon} colour={colours.get(r.name) ?? theme.other} size={16} />
               <span className={`truncate ${r.isTarget ? "font-semibold" : "text-[var(--pr-muted)]"}`}>{r.name}</span>
             </span>
             {engines.map(({ e, colour }, j) => (
@@ -319,7 +321,7 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
                 {g.named.length ? (
                   <span className="flex items-center gap-1" title={g.named.map((n) => n.name).join(", ")}>
                     {g.named.map((n) => (
-                      <BrandMark key={n.name} name={n.name} domain={n.domain} colour={colours.get(n.name) ?? theme.other} size={22} />
+                      <BrandMark key={n.name} name={n.name} domain={n.domain} favicon={n.favicon} colour={colours.get(n.name) ?? theme.other} size={22} />
                     ))}
                     {g.more > 0 && <span className="text-xs text-[var(--pr-muted)]">+{g.more}</span>}
                   </span>
@@ -361,8 +363,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
   const engineRows = (chartRows.length > 5 ? [...chartRows.filter((b) => !b.isTarget).slice(0, 4), m.target] : chartRows).sort((a, b) => b.mentions - a.mentions);
   const others = m.brands.filter((b) => !chartRows.includes(b)).reduce((a, b) => a + b.shareOfVoice, 0);
   const slices = [
-    ...chartRows.map((b) => ({ name: b.name, value: b.shareOfVoice, colour: colours.get(b.name)!, domain: b.domain as string | null | undefined })),
-    ...(others > 0 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined }] : []),
+    ...chartRows.map((b) => ({ name: b.name, value: b.shareOfVoice, colour: colours.get(b.name)!, domain: b.domain as string | null | undefined, favicon: b.favicon as string | null | undefined })),
+    ...(others > 0 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined, favicon: undefined }] : []),
   ];
   const table = m.brands.slice(0, 10);
   if (!table.some((b) => b.isTarget)) table.push(m.target);
@@ -441,14 +443,14 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                 <div className="pr-keep">
                   <p className="text-sm font-semibold text-[var(--pr-you)]">Executive AI visibility</p>
                   <h1 className="mt-1 flex items-center gap-3 text-[28px] font-bold leading-tight tracking-[-0.01em]">
-                    <BrandMark name={pitch.brandName} domain={pitch.domain} colour={theme.you} size={32} />
+                    <BrandMark name={pitch.brandName} domain={pitch.domain} favicon={m.target.favicon} colour={theme.you} size={32} />
                     <span>{pitch.brandName}: GEO visibility snapshot</span>
                   </h1>
                   <p className="mt-1 text-xs text-[var(--pr-muted)]">
                     {[pitch.domain, countries, pitch.profile.category].filter(Boolean).join(" · ")}
                   </p>
                   <hr className="my-4 border-[var(--pr-line)]" />
-                  <p className="text-[15px] leading-relaxed">{summarySentences(m, countries, date)}</p>
+                  <p className="whitespace-pre-line text-[15px] leading-relaxed">{report.summary || summarySentences(m, countries, date)}</p>
                   {report.insight.insight && (
                     <div className="mt-4 flex gap-3 rounded-xl bg-[var(--pr-soft)] p-4 text-[14px] leading-relaxed">
                       <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0" fill="none" stroke={theme.you} strokeWidth="1.6" aria-hidden>
@@ -473,7 +475,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                         {slices.map((s) => (
                           <li key={s.name} className="flex items-center gap-2">
                             <span className="pr-ink inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.colour }} />
-                            {s.domain !== undefined && <BrandMark name={s.name} domain={s.domain} colour={s.colour} size={16} />}
+                            {s.domain !== undefined && <BrandMark name={s.name} domain={s.domain} favicon={s.favicon} colour={s.colour} size={16} />}
                             <span className={`min-w-0 flex-1 truncate ${s.name === m.target.name ? "font-semibold" : ""}`}>{s.name}</span>
                             <span className="tabular-nums">{pct(s.value)}</span>
                           </li>
@@ -505,7 +507,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                             <td className="py-3.5 tabular-nums text-[var(--pr-muted)]">{rank}</td>
                             <td className="py-3.5">
                               <span className="flex items-center gap-2">
-                                <BrandMark name={b.name} domain={b.domain} colour={colours.get(b.name)!} />
+                                <BrandMark name={b.name} domain={b.domain} favicon={b.favicon} colour={colours.get(b.name)!} />
                                 <span className="truncate">{b.name}</span>
                                 {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
                               </span>
