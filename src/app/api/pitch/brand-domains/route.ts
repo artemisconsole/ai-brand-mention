@@ -1,10 +1,15 @@
 import type { NextRequest } from "next/server";
-import { getOpenAIClient, isMockMode } from "@/lib/openai";
+import { isMockMode } from "@/lib/openai";
+import { createChatCompletion } from "@/lib/execute";
+import { isReasoningModel } from "@/lib/chatgpt/pricing";
 
 /** Resolves each brand name to its official website domain (for the report's favicons), using the visitor's key.
- * Returns {} without a key (mock) or when the model isn't confident — the report then shows clean initials. */
+ * Returns {} without a key (mock) or when the model isn't confident — the report then shows clean initials.
+ * Uses GPT-5.5 for accurate, complete domains (favicon coverage was poor with a smaller model). */
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
+
+const MODEL = "gpt-5.5";
 
 export async function POST(req: NextRequest) {
   let body: { names?: unknown; openaiKey?: string };
@@ -22,26 +27,30 @@ export async function POST(req: NextRequest) {
   if (isMockMode(key)) return Response.json({ domains: {} });
 
   try {
-    const client = getOpenAIClient(key);
-    const resp = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: "You map business names to their official website domain. Reply with JSON only, no prose." },
-        {
-          role: "user",
-          content:
-            `For each business below, give its official website domain — hostname only, no https://, no www, no path. ` +
-            `Only include a business if you are confident of its real domain; otherwise omit it (a wrong domain is worse than none). ` +
-            `Return JSON {"domains": {"<name>": "<domain>"}} using each name exactly as written.\n\nBusinesses:\n` +
-            names.map((n) => `- ${n}`).join("\n"),
-        },
-      ],
-      response_format: { type: "json_object" },
-      temperature: 0,
-    });
+    const reasoning = isReasoningModel(MODEL);
+    const completion = await createChatCompletion(
+      {
+        model: MODEL,
+        messages: [
+          { role: "system", content: "You map business names to their official website domain. Reply with JSON only, no prose." },
+          {
+            role: "user",
+            content:
+              `For each business below, give its official website domain — hostname only, no https://, no www, no path. ` +
+              `Only include a business if you are confident of its real domain; otherwise omit it (a wrong domain is worse than none). ` +
+              `Return JSON {"domains": {"<name>": "<domain>"}} using each name exactly as written.\n\nBusinesses:\n` +
+              names.map((n) => `- ${n}`).join("\n"),
+          },
+        ],
+        response_format: { type: "json_object" },
+        ...(reasoning ? { reasoning_effort: "low" as const } : { temperature: 0 }),
+        max_tokens: 2000,
+      },
+      key
+    );
     let data: Record<string, unknown> = {};
     try {
-      data = JSON.parse(resp.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
+      data = JSON.parse(completion.choices[0]?.message?.content ?? "{}") as Record<string, unknown>;
     } catch {
       data = {};
     }

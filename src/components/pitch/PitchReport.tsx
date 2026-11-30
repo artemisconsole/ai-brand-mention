@@ -44,11 +44,9 @@ function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: 
   const [failed, setFailed] = useState(false);
   const img = useRef<HTMLImageElement>(null);
   // An image that failed before the page became interactive never reports its error: check once after mounting.
-  // Only treat a genuinely broken load (no pixels) as "no icon" — a real favicon may be as small as 16px, so a
-  // size threshold wrongly discarded many valid icons.
   useEffect(() => {
     const el = img.current;
-    if (el && el.complete && el.naturalWidth === 0) queueMicrotask(() => setFailed(true));
+    if (el && el.complete && el.naturalWidth <= 16) queueMicrotask(() => setFailed(true));
   }, []);
   const box: CSSProperties = { width: size, height: size, minWidth: size };
   if (domain && !failed) {
@@ -61,8 +59,9 @@ function BrandMark({ name, domain, colour, size = 20 }: { name: string; domain: 
         title={name}
         style={box}
         className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]"
+        // No icon: an error, or Google's 16-pixel default globe.
         onError={() => setFailed(true)}
-        onLoad={(e) => e.currentTarget.naturalWidth === 0 && setFailed(true)}
+        onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setFailed(true)}
       />
     );
   }
@@ -139,7 +138,7 @@ function VisibilityBars({ rows, colours }: { rows: BrandScore[]; colours: Map<st
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
   return (
     <div>
-      <ul className="space-y-2.5">
+      <ul className="space-y-3.5">
         {rows.map((r, i) => (
           <li key={r.name} className="grid grid-cols-[minmax(0,10rem)_1fr] items-center gap-3 text-[13px]">
             <span className="flex min-w-0 items-center gap-2">
@@ -216,7 +215,7 @@ function EngineBars({ rows, theme, answered, colours }: { rows: BrandScore[]; th
           </span>
         ))}
       </div>
-      <ul className="space-y-3">
+      <ul className="space-y-4">
         {rows.map((r, i) => (
           <li key={r.name} className="text-[13px]">
             <span className="flex min-w-0 items-center gap-2">
@@ -248,8 +247,8 @@ function EngineChip({ engine, state }: { engine: Engine; state: Gap["engines"][n
         ? "border-[var(--pr-ink)] text-[var(--pr-ink)]"
         : "border-dashed border-[var(--pr-line)] text-[var(--pr-muted)]";
   return (
-    <span className={`inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${cls}`} title={`${ENGINE_LABEL[engine]}: ${text}`}>
-      <EngineMark engine={engine} size={10} off={state !== "named"} />
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] ${cls}`} title={`${ENGINE_LABEL[engine]}: ${text}`}>
+      <EngineMark engine={engine} size={12} off={state !== "named"} />
       {label} {state === "named" ? "✓" : state === "not-named" ? "✕" : "–"}
     </span>
   );
@@ -307,20 +306,20 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
         <tbody>
           {rows.map((g) => (
             <tr key={g.idx} className={`pr-keep border-t border-[var(--pr-line)] align-middle ${view === "all" && g.coverage === 1 ? "bg-[var(--pr-soft)]" : ""}`}>
-              {view === "all" && <td className="py-2.5 pr-2 tabular-nums text-[var(--pr-muted)]">{g.idx + 1}</td>}
-              <td className="py-2.5 pr-3">{g.prompt}</td>
-              <td className="py-2.5 pr-3">
-                <span className="flex flex-wrap items-center gap-1">
+              {view === "all" && <td className="py-3.5 pr-2 tabular-nums text-[var(--pr-muted)]">{g.idx + 1}</td>}
+              <td className="py-3.5 pr-3">{g.prompt}</td>
+              <td className="py-3.5 pr-3">
+                <span className="flex flex-col gap-1">
                   {g.engines.map((e) => (
                     <EngineChip key={e.engine} engine={e.engine} state={e.state} />
                   ))}
                 </span>
               </td>
-              <td className="py-2.5 pr-3">
+              <td className="py-3.5 pr-3">
                 {g.named.length ? (
-                  <span className="flex flex-wrap items-center gap-1.5" title={g.named.map((n) => n.name).join(", ")}>
+                  <span className="flex items-center gap-1" title={g.named.map((n) => n.name).join(", ")}>
                     {g.named.map((n) => (
-                      <BrandMark key={n.name} name={n.name} domain={n.domain} colour={colours.get(n.name) ?? theme.other} size={18} />
+                      <BrandMark key={n.name} name={n.name} domain={n.domain} colour={colours.get(n.name) ?? theme.other} size={22} />
                     ))}
                     {g.more > 0 && <span className="text-xs text-[var(--pr-muted)]">+{g.more}</span>}
                   </span>
@@ -328,7 +327,7 @@ function PromptTable({ pitch, gaps, all, colours, theme }: { pitch: PitchDetail;
                   <span className="text-[var(--pr-muted)]">–</span>
                 )}
               </td>
-              <td className="py-2.5 text-right font-semibold tabular-nums" style={g.coverage === 1 ? { color: theme.you } : undefined}>
+              <td className="py-3.5 text-right font-semibold tabular-nums" style={g.coverage === 1 ? { color: theme.you } : undefined}>
                 {g.coverage < 0 ? <span className="font-normal text-[var(--pr-muted)]">no answer</span> : `${Math.round(g.coverage * 100)}%`}
               </td>
             </tr>
@@ -366,7 +365,6 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
     ...(others > 0 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined }] : []),
   ];
   const table = m.brands.slice(0, 10);
-  const maxVis = Math.max(...table.map((b) => b.visibility), 0.0001);
   if (!table.some((b) => b.isTarget)) table.push(m.target);
   const style = {
     "--pr-you": theme.you,
@@ -490,38 +488,30 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
 
                 <h2 className="text-lg font-semibold">Competitive landscape</h2>
                 <Card title="Competitor ranking" note={`${m.brands[0]?.name ?? ""} leads by visibility and share of voice.`}>
-                  <table className="w-full border-separate border-spacing-0 text-sm">
+                  <table className="w-full text-[13px]">
                     <thead>
                       <tr className="text-left text-xs text-[var(--pr-muted)]">
-                        <th className="w-9 pb-3 pr-2 font-medium">#</th>
-                        <th className="pb-3 pr-4 font-medium">Brand</th>
-                        <th className="pb-3 px-3 font-medium">Visibility</th>
-                        <th className="w-16 pb-3 pl-3 text-right font-medium">SOV</th>
+                        <th className="w-8 pb-2 font-medium">#</th>
+                        <th className="pb-2 font-medium">Brand</th>
+                        <th className="pb-2 text-right font-medium">Visibility</th>
+                        <th className="pb-2 text-right font-medium">SOV</th>
                       </tr>
                     </thead>
                     <tbody>
                       {table.map((b) => {
                         const rank = m.brands.indexOf(b) + 1;
                         return (
-                          <tr key={b.name} className={b.isTarget ? "font-semibold" : ""}>
-                            <td className={`border-t border-[var(--pr-line)] py-4 pr-2 tabular-nums text-[var(--pr-muted)] ${b.isTarget ? "rounded-l-lg bg-[var(--pr-soft)] pl-2" : ""}`}>{rank}</td>
-                            <td className={`w-0 whitespace-nowrap border-t border-[var(--pr-line)] py-4 pr-4 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
-                              <span className="flex items-center gap-2.5">
+                          <tr key={b.name} className={`border-t border-[var(--pr-line)] ${b.isTarget ? "bg-[var(--pr-soft)] font-semibold" : ""}`}>
+                            <td className="py-3.5 tabular-nums text-[var(--pr-muted)]">{rank}</td>
+                            <td className="py-3.5">
+                              <span className="flex items-center gap-2">
                                 <BrandMark name={b.name} domain={b.domain} colour={colours.get(b.name)!} />
-                                <span className="max-w-[220px] truncate">{b.name}</span>
+                                <span className="truncate">{b.name}</span>
                                 {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
                               </span>
                             </td>
-                            {/* A visibility bar fills the space between the name and the figures, so the ranking reads at a glance. */}
-                            <td className={`border-t border-[var(--pr-line)] py-4 px-3 ${b.isTarget ? "bg-[var(--pr-soft)]" : ""}`}>
-                              <span className="flex items-center gap-3">
-                                <span className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: "rgba(0,0,0,0.07)" }}>
-                                  <span className="pr-ink block h-full rounded-full" style={{ width: `${Math.max(3, Math.round((maxVis ? b.visibility / maxVis : 0) * 100))}%`, background: colours.get(b.name)! }} />
-                                </span>
-                                <span className="w-12 shrink-0 text-right tabular-nums">{pct(b.visibility)}</span>
-                              </span>
-                            </td>
-                            <td className={`border-t border-[var(--pr-line)] py-4 pl-3 text-right tabular-nums ${b.isTarget ? "rounded-r-lg bg-[var(--pr-soft)] pr-2" : ""}`}>{pct(b.shareOfVoice)}</td>
+                            <td className="py-3.5 text-right tabular-nums">{pct(b.visibility)}</td>
+                            <td className="py-3.5 text-right tabular-nums">{pct(b.shareOfVoice)}</td>
                           </tr>
                         );
                       })}
