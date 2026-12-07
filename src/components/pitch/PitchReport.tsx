@@ -489,7 +489,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                 </div>
 
                 <h2 className="text-lg font-semibold">Competitive landscape</h2>
-                <Card title="Competitor ranking" note={`${m.brands[0]?.name ?? ""} leads by visibility and share of voice.`}>
+                <Card title="Competitor ranking" note={`${m.brands[0]?.name ?? ""} leads by visibility, share of voice and first-listed answers.`}>
                   <table className="w-full text-[13px]">
                     <thead>
                       <tr className="text-left text-xs text-[var(--pr-muted)]">
@@ -497,6 +497,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                         <th className="pb-2 font-medium">Brand</th>
                         <th className="pb-2 text-right font-medium">Visibility</th>
                         <th className="pb-2 text-right font-medium">SOV</th>
+                        <th className="pb-2 pl-3 text-right font-medium">Listed first</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -514,6 +515,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                             </td>
                             <td className="py-3.5 text-right tabular-nums">{pct(b.visibility)}</td>
                             <td className="py-3.5 text-right tabular-nums">{pct(b.shareOfVoice)}</td>
+                            <td className="py-3.5 pl-3 text-right tabular-nums">{b.firstListed || "–"}</td>
                           </tr>
                         );
                       })}

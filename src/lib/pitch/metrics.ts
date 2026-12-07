@@ -15,6 +15,8 @@ export interface BrandInfo {
   domain: string | null;
   /** Absolute URL of the brand's own favicon (from its website), when resolved. */
   favicon?: string | null;
+  /** Answers that listed this brand first (from the ChatGPT leaderboard). */
+  firstListed?: number;
   isTarget: boolean;
 }
 
@@ -31,6 +33,8 @@ export interface BrandScore {
   favicon: string | null;
   isTarget: boolean;
   mentions: number;
+  /** Answers that listed this brand first (from the ChatGPT leaderboard). */
+  firstListed: number;
   visibility: number;
   shareOfVoice: number;
   byEngine: Record<Engine, number>;
@@ -113,6 +117,7 @@ export function computeMetrics(input: {
       name: b.name,
       domain: b.domain,
       favicon: b.favicon ?? null,
+      firstListed: b.firstListed ?? 0,
       isTarget: b.name === target.name,
       mentions: m,
       visibility: pct(m, totalAnswered),

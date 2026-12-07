@@ -151,9 +151,12 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   );
   const resolve = (name: string) => citeDomains.get(name) ?? domainForName(name, input.brandDomains);
   const targetDomain = clientDomain(input) ?? resolve(brand);
+  // "Listed first" counts come from the ChatGPT leaderboard; the tracked brand's own entry carries its count.
+  const firstListedOf = (name: string) => src.find((e) => e.name === name)?.firstCount ?? 0;
+  const targetFirst = (src.find((e) => matchesBrand(e.name, input.brandTerms) || matchesBrand(e.brand, input.brandTerms)) ?? input.leaderboard.brands.find((e) => matchesBrand(e.name, input.brandTerms)))?.firstCount ?? 0;
   const brands: BrandInfo[] = [
-    { name: brand, domain: targetDomain, favicon: faviconForName(brand, input.brandFavicons), isTarget: true },
-    ...competitors.map((e) => ({ name: e.name, domain: resolve(e.name) ?? null, favicon: faviconForName(e.name, input.brandFavicons), isTarget: false })),
+    { name: brand, domain: targetDomain, favicon: faviconForName(brand, input.brandFavicons), firstListed: targetFirst, isTarget: true },
+    ...competitors.map((e) => ({ name: e.name, domain: resolve(e.name) ?? null, favicon: faviconForName(e.name, input.brandFavicons), firstListed: firstListedOf(e.name), isTarget: false })),
   ];
 
   const answers: AnswerRow[] = [];
