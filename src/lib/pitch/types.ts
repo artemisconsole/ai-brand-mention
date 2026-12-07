@@ -31,6 +31,33 @@ export interface PitchDetail {
   profile: PitchProfile;
   report: PitchReportData | null;
   techAudit?: TechAudit | null;
+  keywordRankings?: KeywordRankings | null;
+}
+
+/** Google organic (SEO) ranking for the project's service/conversion keywords, via SerpApi. */
+export interface KeywordRankRow {
+  name: string;
+  domain: string;
+  isTarget: boolean;
+  /** A known competitor (from the project), not just any site that ranks. */
+  isCompetitor: boolean;
+  /** Keywords where this site appears anywhere in the fetched results. */
+  keywordsRanked: number;
+  top3: number;
+  top10: number;
+  bestPosition: number | null;
+  /** Average of the best position per ranked keyword. */
+  avgPosition: number | null;
+  /** Best position per keyword, in the keyword order (null = not ranked). */
+  positions: Array<number | null>;
+}
+export interface KeywordRankings {
+  keywords: string[];
+  location: string | null;
+  /** How many organic results were scanned per keyword. */
+  depth: number;
+  rows: KeywordRankRow[];
+  mock?: boolean;
 }
 
 /** A basic technical SEO/GEO audit of the tracked website, written by Claude. */

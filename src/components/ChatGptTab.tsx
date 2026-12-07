@@ -18,7 +18,7 @@ import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
-import type { PitchDetail, TechAudit } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit, KeywordRankings } from "@/lib/pitch/types";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
@@ -94,6 +94,8 @@ interface RunState {
   copy: { summary?: string; insight?: string; opportunities?: string[] } | null;
   /** Claude technical audit, filled in after the run finishes (project runs with a website). */
   techAudit: TechAudit | null;
+  /** SerpApi keyword (SEO) rankings, filled in after the run for project runs with keywords. */
+  keywordRankings: KeywordRankings | null;
 }
 
 type View = "projects" | "run" | "usage" | "settings";
@@ -129,6 +131,7 @@ const initialState: RunState = {
   brandFavicons: {},
   copy: null,
   techAudit: null,
+  keywordRankings: null,
 };
 
 /** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
@@ -296,6 +299,7 @@ export function ChatGptTab() {
     let brandFavicons: Record<string, string> = {};
     let copy: RunState["copy"] = null;
     let techAudit: TechAudit | null = null;
+    let keywordRankings: KeywordRankings | null = null;
     // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL.
     const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
     if (cap.summary && cap.leaderboard) {
@@ -337,7 +341,30 @@ export function ChatGptTab() {
       if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
       // Keep a real audit (not the no-key mock) with at least one check.
       if (auditRes?.audit && !auditRes.audit.mock && (auditRes.audit.checks?.length ?? 0) > 0) techAudit = auditRes.audit as TechAudit;
-      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit }));
+
+      // SEO/SERP keyword rankings (project runs with keywords): uses the tracked site + the resolved competitor
+      // domains. Needs the brand domains resolved above, so it runs after that batch.
+      const keywords = projectForSave?.keywords ?? [];
+      const targetDomain = (projectForSave?.url || auditUrl || "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase();
+      if (keywords.length && targetDomain) {
+        const competitors = (m?.brands ?? [])
+          .filter((bb) => !bb.isTarget)
+          .map((bb) => ({ name: bb.name, domain: brandDomains[bb.name] }))
+          .filter((c) => c.domain);
+        try {
+          const kr = await fetch("/api/pitch/keyword-rankings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ keywords, targetDomain, targetName: brand, competitors, serpApiKey: body.serpApiKey }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          if (kr?.rankings?.rows?.length) keywordRankings = kr.rankings as KeywordRankings;
+        } catch {
+          // Keyword rankings are optional.
+        }
+      }
+      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit, keywordRankings }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
@@ -355,6 +382,7 @@ export function ChatGptTab() {
         brandFavicons,
         copy: copy ?? undefined,
         techAudit: techAudit ?? undefined,
+        keywordRankings: keywordRankings ?? undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -578,6 +606,7 @@ export function ChatGptTab() {
                   brandFavicons: state.brandFavicons,
                   copy: state.copy ?? undefined,
                   techAudit: state.techAudit ?? undefined,
+                  keywordRankings: state.keywordRankings ?? undefined,
                 }}
               />
             ) : null}

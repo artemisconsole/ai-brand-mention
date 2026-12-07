@@ -6,7 +6,7 @@
 // Save as PDF), where every chart is shown complete.
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { PitchDetail, TechAudit } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit, KeywordRankings } from "@/lib/pitch/types";
 import type { BrandScore, Gap } from "@/lib/pitch/metrics";
 import { ENGINE_LABEL, type Engine } from "@/lib/pitch/shared";
 import { THEMES, type PitchTheme } from "@/lib/pitch/themes";
@@ -357,6 +357,60 @@ const AUDIT_STATUS: Record<TechAudit["checks"][number]["status"], { dot: string;
   info: { dot: "var(--pr-muted)", label: "Note" },
 };
 
+/** Google organic (SEO) keyword ranking leaderboard, alongside the GEO visibility. */
+function KeywordRankingsSection({ rankings, colours, theme }: { rankings: KeywordRankings; colours: Map<string, string>; theme: PitchTheme }) {
+  const n = rankings.keywords.length;
+  const pos = (p: number | null) => (p == null ? <span className="text-[var(--pr-muted)]">–</span> : `#${p}`);
+  return (
+    <>
+      <h2 className="text-lg font-semibold">Keyword rankings (Google SEO)</h2>
+      <Card
+        title="Who ranks for the service keywords"
+        note={`Google organic ranking across ${n} buyer keyword${n === 1 ? "" : "s"} (top ${rankings.depth} results scanned): ${rankings.keywords.slice(0, 6).map((k) => `“${k}”`).join(", ")}${rankings.keywords.length > 6 ? "…" : ""}.`}
+      >
+        <table className="w-full text-[13px]">
+          <thead>
+            <tr className="text-left text-xs text-[var(--pr-muted)]">
+              <th className="w-8 pb-2 font-medium">#</th>
+              <th className="pb-2 font-medium">Site</th>
+              <th className="pb-2 text-right font-medium">Keywords</th>
+              <th className="pb-2 text-right font-medium">Top 10</th>
+              <th className="pb-2 text-right font-medium">Best</th>
+              <th className="pb-2 pl-3 text-right font-medium">Avg pos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rankings.rows.map((r, i) => (
+              <tr key={r.domain} className={`border-t border-[var(--pr-line)] ${r.isTarget ? "bg-[var(--pr-soft)] font-semibold" : ""}`}>
+                <td className="py-3.5 tabular-nums text-[var(--pr-muted)]">{i + 1}</td>
+                <td className="py-3.5">
+                  <span className="flex items-center gap-2">
+                    <BrandMark name={r.name} domain={r.domain} colour={colours.get(r.name) ?? theme.other} />
+                    <span className="truncate">{r.name}</span>
+                    {r.isTarget ? (
+                      <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>
+                    ) : r.isCompetitor ? (
+                      <span className="rounded-full border border-[var(--pr-line)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">Competitor</span>
+                    ) : null}
+                  </span>
+                </td>
+                <td className="py-3.5 text-right tabular-nums">
+                  {r.keywordsRanked}/{n}
+                </td>
+                <td className="py-3.5 text-right tabular-nums">{r.top10 || <span className="text-[var(--pr-muted)]">–</span>}</td>
+                <td className="py-3.5 text-right tabular-nums" style={r.bestPosition != null && r.bestPosition <= 3 ? { color: theme.you } : undefined}>
+                  {pos(r.bestPosition)}
+                </td>
+                <td className="py-3.5 pl-3 text-right tabular-nums">{r.avgPosition != null ? r.avgPosition : <span className="text-[var(--pr-muted)]">–</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </>
+  );
+}
+
 /** The Claude-written technical SEO/GEO audit, at the end of the report. */
 function TechAuditSection({ audit, theme }: { audit: TechAudit; theme: PitchTheme }) {
   return (
@@ -569,6 +623,10 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                     </tbody>
                   </table>
                 </Card>
+
+                {pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? (
+                  <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} />
+                ) : null}
 
                 {(m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0) && (
                   <>

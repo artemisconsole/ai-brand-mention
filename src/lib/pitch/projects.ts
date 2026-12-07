@@ -20,6 +20,8 @@ export interface PitchProject {
   competitors: string[];
   locations: string[];
   prompts: string[];
+  /** Service / conversion keywords to check Google (SEO/SERP) ranking for, alongside the GEO run. */
+  keywords?: string[];
   createdAt: string;
   updatedAt: string;
 }

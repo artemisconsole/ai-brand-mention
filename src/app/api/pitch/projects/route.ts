@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
     competitors: strArr(b.competitors, 50),
     locations: strArr(b.locations, 20, 120),
     prompts: strArr(b.prompts, 100, 300),
+    keywords: strArr(b.keywords, 10, 160),
     createdAt,
     updatedAt: now,
   };

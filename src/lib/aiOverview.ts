@@ -101,6 +101,39 @@ async function findSiteWithKey(name: string, country: string, language: string, 
   return null;
 }
 
+export interface OrganicResult {
+  position: number;
+  domain: string;
+  link: string;
+  title: string | null;
+}
+
+async function organicWithKey(query: string, country: string, language: string, apiKey: string): Promise<OrganicResult[]> {
+  const page = (await serpGet({ engine: "google", q: query, gl: country, hl: language, num: "100" }, apiKey)) as {
+    organic_results?: Array<{ position?: number; link?: string; title?: string }>;
+  };
+  const out: OrganicResult[] = [];
+  for (const r of page.organic_results ?? []) {
+    const d = r.link ? hostFrom(r.link) : null;
+    if (d && typeof r.position === "number") out.push({ position: r.position, domain: d, link: r.link!, title: r.title ?? null });
+  }
+  return out;
+}
+
+/** Google organic (SEO) results for a query via SerpApi (up to ~100). One SerpApi credit per call. */
+export async function serpOrganic(query: string, opts: { serpApiKey?: string; country?: string; language?: string } = {}): Promise<OrganicResult[]> {
+  const country = (opts.country || "us").toLowerCase();
+  const language = (opts.language || "en").toLowerCase();
+  const userKey = opts.serpApiKey?.trim();
+  try {
+    if (userKey) return await organicWithKey(query, country, language, userKey);
+    if (!hasServerApiKeys()) return [];
+    return await getSharedRotator().run((key) => organicWithKey(query, country, language, key));
+  } catch {
+    return [];
+  }
+}
+
 /** Find a brand's official website domain via SerpApi (knowledge-graph website, else the first non-directory organic
  * result). One SerpApi credit per call. Returns null when nothing suitable is found or SerpApi isn't configured. */
 export async function findOfficialSite(name: string, opts: { serpApiKey?: string; country?: string; language?: string } = {}): Promise<string | null> {

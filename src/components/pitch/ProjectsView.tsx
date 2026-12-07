@@ -47,10 +47,11 @@ interface Draft {
   category: string;
   competitors: string;
   locations: string;
+  keywords: string;
   prompts: PromptRow[];
   promptCount: number;
 }
-const emptyDraft: Draft = { url: "", brandName: "", subjectType: "brand", category: "", competitors: "", locations: "", prompts: [], promptCount: 10 };
+const emptyDraft: Draft = { url: "", brandName: "", subjectType: "brand", category: "", competitors: "", locations: "", keywords: "", prompts: [], promptCount: 10 };
 
 function toDraft(p: PitchProject): Draft {
   return {
@@ -61,11 +62,13 @@ function toDraft(p: PitchProject): Draft {
     category: p.category,
     competitors: p.competitors.join(", "),
     locations: p.locations.join(", "),
+    keywords: (p.keywords ?? []).join("\n"),
     prompts: p.prompts.map((t) => ({ id: rowId(), text: t })),
     promptCount: p.prompts.length ? Math.min(30, Math.max(5, p.prompts.length)) : 10,
   };
 }
 const splitComma = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+const splitLines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
 /** Projects: create a pitch by website URL (auto-proposed with the OpenAI key), edit the setup, save for the team. */
 export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiApiKey: string; onOpenSettings: () => void; onRun: (project: PitchProject) => void }) {
@@ -182,6 +185,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
         category: draft.category.trim(),
         competitors: splitComma(draft.competitors),
         locations: splitComma(draft.locations),
+        keywords: splitLines(draft.keywords),
         prompts: draft.prompts.map((p) => p.text.trim()).filter(Boolean),
       };
       const r = await fetch("/api/pitch/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -299,6 +303,10 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
             <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
               Competitors <span style={{ color: "var(--text-muted)" }}>(comma-separated)</span>
               <input value={draft.competitors} onChange={(e) => set({ competitors: e.target.value })} placeholder="e.g. InterContinental, Sheraton" className={field} style={inputStyle} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
+              Service / conversion keywords <span style={{ color: "var(--text-muted)" }}>(one per line, up to 10 — Google SEO ranking is checked for these)</span>
+              <textarea value={draft.keywords} onChange={(e) => set({ keywords: e.target.value })} rows={4} placeholder={"luxury halong bay cruise booking\nbest overnight cruise halong bay\nhalong bay cruise price"} className={`${field} font-mono`} style={inputStyle} />
             </label>
           </div>
 

@@ -27,6 +27,8 @@ export interface PitchInput {
   copy?: { summary?: string; insight?: string; opportunities?: string[] };
   /** Claude-written technical SEO/GEO audit of the tracked website, shown at the end of the report. */
   techAudit?: import("./types").TechAudit | null;
+  /** Google organic (SEO) ranking for the project's service keywords, via SerpApi. */
+  keywordRankings?: import("./types").KeywordRankings | null;
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -217,5 +219,6 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
     },
     report: { metrics, insight, topSources, finishedAt, summary: input.copy?.summary?.trim() || undefined },
     techAudit: input.techAudit ?? null,
+    keywordRankings: input.keywordRankings ?? null,
   };
 }
