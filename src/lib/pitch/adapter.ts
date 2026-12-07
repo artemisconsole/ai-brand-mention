@@ -25,6 +25,8 @@ export interface PitchInput {
   brandFavicons?: Record<string, string>;
   /** GPT-written report prose (summary, insight, opportunities); falls back to the computed template when absent. */
   copy?: { summary?: string; insight?: string; opportunities?: string[] };
+  /** Claude-written technical SEO/GEO audit of the tracked website, shown at the end of the report. */
+  techAudit?: import("./types").TechAudit | null;
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -214,5 +216,6 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
       languages: ["en"],
     },
     report: { metrics, insight, topSources, finishedAt, summary: input.copy?.summary?.trim() || undefined },
+    techAudit: input.techAudit ?? null,
   };
 }

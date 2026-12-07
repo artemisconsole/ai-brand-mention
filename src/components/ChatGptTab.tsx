@@ -15,9 +15,10 @@ import { SettingsView } from "@/components/chatgpt/SettingsView";
 import { UsageView } from "@/components/chatgpt/UsageView";
 import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
+import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
-import type { PitchDetail } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit } from "@/lib/pitch/types";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
@@ -91,6 +92,8 @@ interface RunState {
   brandFavicons: Record<string, string>;
   /** GPT-written report prose, filled in after the run finishes. */
   copy: { summary?: string; insight?: string; opportunities?: string[] } | null;
+  /** Claude technical audit, filled in after the run finishes (project runs with a website). */
+  techAudit: TechAudit | null;
 }
 
 type View = "projects" | "run" | "usage" | "settings";
@@ -125,6 +128,7 @@ const initialState: RunState = {
   brandDomains: {},
   brandFavicons: {},
   copy: null,
+  techAudit: null,
 };
 
 /** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
@@ -157,16 +161,26 @@ export function ChatGptTab() {
   // servers except as the per-run key). Loaded after mount so the server and first client render agree.
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [serpApiKey, setSerpApiKey] = useState("");
+  const [anthropicApiKey, setAnthropicApiKey] = useState("");
   const keysLoaded = useRef(false);
   useEffect(() => {
     try {
       const o = localStorage.getItem("abm.openaiApiKey");
       const s = localStorage.getItem("abm.serpApiKey");
+      const a = localStorage.getItem("abm.anthropicApiKey");
       if (o) setOpenaiApiKey(o);
       if (s) setSerpApiKey(s);
+      if (a) setAnthropicApiKey(a);
     } catch {}
     keysLoaded.current = true;
   }, []);
+  useEffect(() => {
+    if (!keysLoaded.current) return;
+    try {
+      if (anthropicApiKey) localStorage.setItem("abm.anthropicApiKey", anthropicApiKey);
+      else localStorage.removeItem("abm.anthropicApiKey");
+    } catch {}
+  }, [anthropicApiKey]);
   useEffect(() => {
     if (!keysLoaded.current) return;
     try {
@@ -281,6 +295,9 @@ export function ChatGptTab() {
     let brandDomains: Record<string, string> = {};
     let brandFavicons: Record<string, string> = {};
     let copy: RunState["copy"] = null;
+    let techAudit: TechAudit | null = null;
+    // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL.
+    const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
     if (cap.summary && cap.leaderboard) {
       const baseInput: PitchInput = {
         brand,
@@ -298,7 +315,7 @@ export function ChatGptTab() {
       const names = m ? Array.from(new Set(m.brands.map((b) => b.name).filter(Boolean))) : [brand].filter(Boolean);
       // The domains the AI cited are strong candidates for the brands' own sites.
       const candidateDomains = Array.from(new Set(cap.results.flatMap((r) => (r.aiOverview?.sources ?? []).map((s) => s.domain).filter(Boolean))));
-      const [sites, copyRes] = await Promise.all([
+      const [sites, copyRes, auditRes] = await Promise.all([
         names.length
           ? fetch("/api/pitch/brand-domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names, candidateDomains, openaiKey: body.openaiApiKey, serpApiKey: body.serpApiKey }) })
               .then((r) => (r.ok ? r.json() : null))
@@ -309,11 +326,18 @@ export function ChatGptTab() {
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           : Promise.resolve(null),
+        auditUrl
+          ? fetch("/api/pitch/tech-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: auditUrl, anthropicKey: body.anthropicApiKey }) })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
       brandDomains = (sites?.domains ?? {}) as Record<string, string>;
       brandFavicons = (sites?.favicons ?? {}) as Record<string, string>;
       if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
-      setState((s) => ({ ...s, brandDomains, brandFavicons, copy }));
+      // Keep a real audit (not the no-key mock) with at least one check.
+      if (auditRes?.audit && !auditRes.audit.mock && (auditRes.audit.checks?.length ?? 0) > 0) techAudit = auditRes.audit as TechAudit;
+      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
@@ -330,6 +354,7 @@ export function ChatGptTab() {
         brandDomains,
         brandFavicons,
         copy: copy ?? undefined,
+        techAudit: techAudit ?? undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -400,12 +425,13 @@ export function ChatGptTab() {
           prompts: project.prompts,
           openaiApiKey: openaiApiKey.trim() || undefined,
           serpApiKey: serpApiKey.trim() || undefined,
+          anthropicApiKey: anthropicApiKey.trim() || undefined,
           compareLocal: false,
         },
         project
       );
     },
-    [handleSubmit, openaiApiKey, serpApiKey]
+    [handleSubmit, openaiApiKey, serpApiKey, anthropicApiKey]
   );
 
   const summary = state.summary;
@@ -473,11 +499,12 @@ export function ChatGptTab() {
         <div className="flex flex-col gap-4">
           <UsageView settings={settings} onOpenSettings={() => setView("settings")} />
           <SerpUsagePanel />
+          <ClaudeUsagePanel />
         </div>
       ) : null}
       {view === "settings" ? (
         <div className="flex flex-col gap-4">
-          <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} serverKey={Boolean(settings?.serverKey)} />
+          <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} anthropicApiKey={anthropicApiKey} setAnthropicApiKey={setAnthropicApiKey} serverKey={Boolean(settings?.serverKey)} />
           <SettingsView settings={settings} save={save} />
         </div>
       ) : null}
@@ -500,7 +527,7 @@ export function ChatGptTab() {
           </button>
         </div>
       ) : (
-        <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} />
+        <AnalyzeForm running={state.running} onSubmit={handleSubmit} onStop={handleStop} settings={settings} onOpenSettings={() => setView("settings")} openaiApiKey={openaiApiKey} serpApiKey={serpApiKey} anthropicApiKey={anthropicApiKey} />
       )}
 
       {projectRunNote ? (
@@ -550,6 +577,7 @@ export function ChatGptTab() {
                   brandDomains: state.brandDomains,
                   brandFavicons: state.brandFavicons,
                   copy: state.copy ?? undefined,
+                  techAudit: state.techAudit ?? undefined,
                 }}
               />
             ) : null}

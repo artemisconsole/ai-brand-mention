@@ -77,6 +77,8 @@ export interface AnalyzeRequestBody {
   openaiApiKey?: string;
   /** Bring-your-own key: used only for this request, never logged or persisted server-side. */
   serpApiKey?: string;
+  /** Bring-your-own Claude key, for the technical website audit. Used only for this request. */
+  anthropicApiKey?: string;
 }
 
 /** The Google AI Overview answer for a prompt (second engine, via SerpApi). Absent when no SerpApi key is used. */

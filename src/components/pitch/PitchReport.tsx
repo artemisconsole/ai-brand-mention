@@ -6,7 +6,7 @@
 // Save as PDF), where every chart is shown complete.
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { PitchDetail } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit } from "@/lib/pitch/types";
 import type { BrandScore, Gap } from "@/lib/pitch/metrics";
 import { ENGINE_LABEL, type Engine } from "@/lib/pitch/shared";
 import { THEMES, type PitchTheme } from "@/lib/pitch/themes";
@@ -350,6 +350,53 @@ function AgencyLogo({ theme }: { theme: PitchTheme }) {
   return <img src="/brand/heads-on-pillows-wordmark-white.png" alt="Heads On Pillows" width={102} height={44} style={{ height: 44, width: "auto" }} />;
 }
 
+const AUDIT_STATUS: Record<TechAudit["checks"][number]["status"], { dot: string; label: string }> = {
+  good: { dot: "var(--pr-you)", label: "Good" },
+  warn: { dot: "#E0A800", label: "Needs work" },
+  bad: { dot: "var(--status-critical, #D64545)", label: "Missing" },
+  info: { dot: "var(--pr-muted)", label: "Note" },
+};
+
+/** The Claude-written technical SEO/GEO audit, at the end of the report. */
+function TechAuditSection({ audit, theme }: { audit: TechAudit; theme: PitchTheme }) {
+  return (
+    <Card title="How ready the site is for search and AI" note={`${audit.url.replace(/^https?:\/\//, "").replace(/\/$/, "")} — technical SEO and GEO readiness, audited by Claude.`}>
+      <div className="flex flex-wrap items-start gap-5">
+        {audit.score != null ? (
+          <div className="flex flex-col items-center">
+            <span className="text-[34px] font-bold leading-none tabular-nums" style={{ color: theme.you }}>
+              {audit.score}
+            </span>
+            <span className="text-[11px] text-[var(--pr-muted)]">of 100</span>
+          </div>
+        ) : null}
+        {audit.summary ? <p className="min-w-[200px] flex-1 text-[14px] leading-relaxed">{audit.summary}</p> : null}
+      </div>
+      <ul className="mt-4 flex flex-col gap-3 border-t border-[var(--pr-line)] pt-4">
+        {audit.checks.map((c, i) => {
+          const s = AUDIT_STATUS[c.status];
+          return (
+            <li key={i} className="pr-keep flex gap-3 text-[13px]">
+              <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.dot }} aria-hidden title={s.label} />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {c.label} <span className="font-normal text-[var(--pr-muted)]">· {s.label}</span>
+                </p>
+                <p className="text-[var(--pr-muted)]">{c.finding}</p>
+                {c.recommendation ? (
+                  <p className="mt-0.5" style={{ color: theme.you }}>
+                    → {c.recommendation}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: ReactNode }) {
   const report = pitch.report;
   if (!report) return null;
@@ -559,6 +606,13 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                     </Card>
                   )}
                 </div>
+
+                {pitch.techAudit && pitch.techAudit.checks.length > 0 ? (
+                  <>
+                    <h2 className="text-lg font-semibold">Technical website audit</h2>
+                    <TechAuditSection audit={pitch.techAudit} theme={theme} />
+                  </>
+                ) : null}
 
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>

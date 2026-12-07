@@ -28,16 +28,41 @@ export function ApiKeysPanel({
   setOpenaiApiKey,
   serpApiKey,
   setSerpApiKey,
+  anthropicApiKey,
+  setAnthropicApiKey,
   serverKey,
 }: {
   openaiApiKey: string;
   setOpenaiApiKey: (v: string) => void;
   serpApiKey: string;
   setSerpApiKey: (v: string) => void;
+  anthropicApiKey: string;
+  setAnthropicApiKey: (v: string) => void;
   serverKey: boolean;
 }) {
   const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
   const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
+  const [claudeCheck, setClaudeCheck] = useState<KeyStatus>({ state: "idle" });
+
+  useEffect(() => {
+    const key = anthropicApiKey.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      if (!key) return setClaudeCheck({ state: "idle" });
+      setClaudeCheck({ state: "checking" });
+      try {
+        const res = await fetch("/api/keycheck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ anthropicKey: key }), signal: ctrl.signal });
+        const a = (await res.json()).anthropic;
+        setClaudeCheck(a?.ok ? { state: "ok", msg: "Valid Claude key" } : { state: "bad", msg: a?.error ?? "Invalid key" });
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setClaudeCheck({ state: "bad", msg: "Couldn't check key" });
+      }
+    }, key ? 700 : 0);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [anthropicApiKey]);
 
   useEffect(() => {
     const key = openaiApiKey.trim();
@@ -118,6 +143,22 @@ export function ApiKeysPanel({
             style={inputStyle}
           />
           <KeyStatusLine status={serpCheck} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="anthropicApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+            Claude API key <span style={{ color: "var(--text-muted)" }}>(for the technical website audit)</span>
+          </label>
+          <input
+            id="anthropicApiKey"
+            type="password"
+            autoComplete="off"
+            value={anthropicApiKey}
+            onChange={(e) => setAnthropicApiKey(e.target.value)}
+            placeholder={serverKey ? "sk-ant-... (empty: uses the server's key)" : "sk-ant-... (empty: audit is skipped)"}
+            className="rounded border px-3 py-2 text-sm outline-none"
+            style={inputStyle}
+          />
+          <KeyStatusLine status={claudeCheck} />
         </div>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>

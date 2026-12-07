@@ -30,4 +30,22 @@ export interface PitchDetail {
   agency: Agency;
   profile: PitchProfile;
   report: PitchReportData | null;
+  techAudit?: TechAudit | null;
+}
+
+/** A basic technical SEO/GEO audit of the tracked website, written by Claude. */
+export interface TechAuditCheck {
+  label: string;
+  status: "good" | "warn" | "bad" | "info";
+  finding: string;
+  recommendation?: string;
+}
+export interface TechAudit {
+  url: string;
+  summary: string;
+  /** Overall readiness score 0-100. */
+  score: number | null;
+  checks: TechAuditCheck[];
+  model?: string;
+  mock?: boolean;
 }

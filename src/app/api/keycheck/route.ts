@@ -11,6 +11,7 @@ export const runtime = "nodejs";
 interface Body {
   openaiKey?: string;
   serpApiKey?: string;
+  anthropicKey?: string;
 }
 
 export interface OpenAiCheck {
@@ -52,6 +53,18 @@ async function checkSerpApi(key: string): Promise<SerpApiCheck> {
   }
 }
 
+async function checkAnthropic(key: string): Promise<OpenAiCheck> {
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/models", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" } });
+    if (res.ok) return { ok: true };
+    if (res.status === 401 || res.status === 403) return { ok: false, error: "Invalid Claude key" };
+    if (res.status === 429) return { ok: false, error: "Valid key, but rate-limited or out of quota" };
+    return { ok: false, error: `Anthropic returned ${res.status}` };
+  } catch {
+    return { ok: false, error: "Couldn't reach Anthropic" };
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: Body;
   try {
@@ -61,9 +74,11 @@ export async function POST(req: NextRequest) {
   }
   const openaiKey = body.openaiKey?.trim();
   const serpApiKey = body.serpApiKey?.trim();
-  const [openai, serpapi] = await Promise.all([
+  const anthropicKey = body.anthropicKey?.trim();
+  const [openai, serpapi, anthropic] = await Promise.all([
     openaiKey ? checkOpenAi(openaiKey) : Promise.resolve(undefined),
     serpApiKey ? checkSerpApi(serpApiKey) : Promise.resolve(undefined),
+    anthropicKey ? checkAnthropic(anthropicKey) : Promise.resolve(undefined),
   ]);
-  return Response.json({ openai, serpapi });
+  return Response.json({ openai, serpapi, anthropic });
 }

@@ -19,6 +19,7 @@ interface AnalyzeFormProps {
   /** Keys are entered in Settings and held by the parent; the form includes them in each run. */
   openaiApiKey: string;
   serpApiKey: string;
+  anthropicApiKey?: string;
 }
 
 const CUSTOM = "custom";
@@ -29,7 +30,7 @@ const inputStyle: React.CSSProperties = {
   borderColor: "var(--border-hairline)",
 };
 
-export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings, openaiApiKey, serpApiKey }: AnalyzeFormProps) {
+export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSettings, openaiApiKey, serpApiKey, anthropicApiKey }: AnalyzeFormProps) {
   // Proposal Pitching is always brand mode (a target brand + the pitch report); the old Regional market mode is gone.
   const mode: AnalysisMode = "brand";
   const [seedPrompt, setSeedPrompt] = useState("");
@@ -100,6 +101,7 @@ export function AnalyzeForm({ running, onSubmit, onStop, settings, onOpenSetting
       localSearchQuery: localSearchQuery.trim() || undefined,
       openaiApiKey: openaiApiKey.trim() || undefined,
       serpApiKey: serpApiKey.trim() || undefined,
+      anthropicApiKey: anthropicApiKey?.trim() || undefined,
     });
   }
 
