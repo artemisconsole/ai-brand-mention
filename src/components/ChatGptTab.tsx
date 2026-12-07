@@ -341,6 +341,8 @@ export function ChatGptTab() {
       if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
       // Keep a real audit (not the no-key mock) with at least one check.
       if (auditRes?.audit && !auditRes.audit.mock && (auditRes.audit.checks?.length ?? 0) > 0) techAudit = auditRes.audit as TechAudit;
+      // Show favicons/copy/audit in the live report at once — don't wait on the slower keyword-rankings below.
+      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit }));
 
       // SEO/SERP keyword rankings (project runs with keywords): uses the tracked site + the resolved competitor
       // domains. Needs the brand domains resolved above, so it runs after that batch.
@@ -364,7 +366,7 @@ export function ChatGptTab() {
           // Keyword rankings are optional.
         }
       }
-      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit, keywordRankings }));
+      if (keywordRankings) setState((s) => ({ ...s, keywordRankings }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
