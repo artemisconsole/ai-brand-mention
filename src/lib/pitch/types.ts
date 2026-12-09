@@ -31,7 +31,21 @@ export interface PitchDetail {
   profile: PitchProfile;
   report: PitchReportData | null;
   techAudit?: TechAudit | null;
+  /** Legacy SerpApi row-per-site rankings (kept for backward compatibility with older saved runs). */
   keywordRankings?: KeywordRankings | null;
+  // ===== SEO & GEO Growth Proposal (V1/V2) sections =====
+  // Each is optional so GEO-only runs (and older saved runs) still render; the adapter fills deterministic
+  // fallbacks when a section is absent. Shapes mirror docs/proposal-pitching-spec/schema/proposal-data.schema.json.
+  /** Buyer keyword ranking matrix (client + up to 5 competitors as columns), from a Semrush paste/import. */
+  keywordMatrix?: KeywordMatrix | null;
+  /** Brand vs non-brand organic traffic benchmark + priority topic architecture. */
+  trafficAndTopics?: TrafficAndTopics | null;
+  /** Deterministic 6–12 month traffic growth forecast (Organic SEO + AI Search GEO). */
+  forecast?: TrafficForecast | null;
+  /** V2 4-Act sales wrapper: narrative pillars, chapter map, topic pillars, 4-workstream timeline. */
+  proposalPlan?: ProposalPlan | null;
+  /** V1 3-phase execution roadmap. */
+  roadmap?: RoadmapPhase[] | null;
 }
 
 /** Google organic (SEO) ranking for the project's service/conversion keywords, via SerpApi. */
@@ -61,18 +75,205 @@ export interface KeywordRankings {
 }
 
 /** A basic technical SEO/GEO audit of the tracked website, written by Claude. */
+export type TechPriority = "P1" | "P2" | "P3" | "passed";
+export type TechImpact = "SEO + GEO" | "GEO" | "SEO" | "GEO + UX";
 export interface TechAuditCheck {
   label: string;
   status: "good" | "warn" | "bad" | "info";
   finding: string;
   recommendation?: string;
+  /** Severity bucket for the priority UI. Derived from `status` when absent (bad→P1, warn→P2, info→P3, good→passed). */
+  priority?: TechPriority;
+  /** What the issue affects, for the impact tag. */
+  impact?: TechImpact;
 }
 export interface TechAudit {
   url: string;
   summary: string;
+  /** Short status label shown under the gauge, e.g. "Action Required" / "Healthy". */
+  statusLabel?: string;
   /** Overall readiness score 0-100. */
   score: number | null;
   checks: TechAuditCheck[];
   model?: string;
   mock?: boolean;
+}
+
+// ============================================================================
+// SEO & GEO Growth Proposal section data (mirrors schema/proposal-data.schema.json)
+// ============================================================================
+
+export type BuyerIntent = "Transactional" | "Commercial" | "Package" | "Local";
+
+/** One column of the buyer keyword matrix: the client first, then up to 5 competitors. */
+export interface KeywordMatrixCompetitor {
+  id: string;
+  name: string;
+  /** Short label for the column header (name wraps to at most ~2 lines). */
+  shortName: string;
+  domain: string;
+  isClient: boolean;
+  /** How many of the matrix keywords this column ranks for (computed). */
+  rankedCount?: number;
+  /** Average of this column's ranked positions (computed). */
+  avgPosition?: number | null;
+}
+export interface KeywordMatrixRow {
+  keyword: string;
+  volume: number;
+  intent: BuyerIntent;
+  /** competitor.id → rank (1..depth) or null when outside the tracked depth. */
+  ranks: Record<string, number | null>;
+}
+export interface KeywordInsight {
+  title: string;
+  body: string;
+}
+/** Buyer keyword ranking matrix (Google organic), keyword rows × client/competitor columns. */
+export interface KeywordMatrix {
+  searchEngineLabel: string;
+  /** First entry MUST be the client (isClient: true), then the top organic competitors. */
+  competitors: KeywordMatrixCompetitor[];
+  rows: KeywordMatrixRow[];
+  /** 3 SEO quick-win opportunity cards. */
+  insights: KeywordInsight[];
+  mock?: boolean;
+}
+
+export interface TrafficBaseline {
+  brandedSharePct: number;
+  nonBrandedSharePct: number;
+  monthlyTrafficTotal: number;
+  monthlyTrafficNonBrand: number;
+  totalKeywordsRanked: number;
+  keywordsInTop10: number;
+  totalAddressableDemand: number;
+}
+export interface MarketBenchmarkRow {
+  name: string;
+  domain: string | null;
+  isClient: boolean;
+  /** A computed market-average row (no favicon). */
+  isBenchmarkAvg?: boolean;
+  brandedTraffic: number;
+  nonBrandedTraffic: number;
+}
+export type TopicPriority = "P1 · Core" | "P1 · High AOV" | "P2 · Growth" | "P3 · Expand";
+export interface TopicSampleKeyword {
+  term: string;
+  volume: number;
+}
+export interface TopicCluster {
+  priority: TopicPriority;
+  topic: string;
+  hubPath: string;
+  keywordCount: number;
+  monthlyVolume: number;
+  /** Share of total site allocation; across clusters must sum to 100. */
+  allocationPct: number;
+  conversionFit: string;
+  sampleKeywords: TopicSampleKeyword[];
+}
+export interface TopicExecutionPillar {
+  step: string;
+  title: string;
+  body: string;
+}
+/** Brand vs non-brand organic traffic benchmark + priority topic architecture (AI-estimated). */
+export interface TrafficAndTopics {
+  baseline: TrafficBaseline;
+  marketBenchmark: MarketBenchmarkRow[];
+  topicClusters: TopicCluster[];
+  topicExecutionPillars?: TopicExecutionPillar[];
+  /** True when the traffic figures are AI estimates rather than measured (shown as a caveat). */
+  estimated?: boolean;
+  mock?: boolean;
+}
+
+export interface CtrTier {
+  position: string;
+  ctr: string;
+  role: string;
+}
+export interface ForecastAssumptions {
+  addressableVolume: number;
+  targetTop10CoveragePct: number;
+  blendedCtrPct: number;
+  aiCaptureNote: string;
+  ctrTiers: CtrTier[];
+}
+export interface ForecastMonth {
+  label: string;
+  organic: number;
+  aiSearch: number;
+}
+export interface CommercialImpact {
+  enquiryConversionRatePct: number;
+  month12Enquiries: number;
+  notes: string;
+}
+/** Deterministic 6–12 month traffic growth forecast (never LLM-invented). */
+export interface TrafficForecast {
+  baselineMonthly: number;
+  assumptions: ForecastAssumptions;
+  /** Exactly 12 months, M1..M12. */
+  months: ForecastMonth[];
+  commercialImpact: CommercialImpact;
+}
+
+export interface NarrativePillar {
+  act: string;
+  subtitle: string;
+  headlineStat: string;
+  body: string;
+}
+export interface ChapterMapItem {
+  num: string;
+  title: string;
+  tagline: string;
+  pages: string;
+}
+export type TimelineAccent = "primary" | "secondary" | "ai" | "positive";
+export interface TimelinePhase {
+  id: string;
+  label: string;
+  range: string;
+  focus: string;
+}
+export interface TimelineTrack {
+  name: string;
+  tag: string;
+  accent: TimelineAccent;
+  /** Exactly 4 cells, one per phase. */
+  cells: string[];
+}
+export interface TimelineMilestone {
+  month: string;
+  title: string;
+  detail: string;
+}
+export interface WorkstreamTimeline {
+  phases: TimelinePhase[];
+  tracks: TimelineTrack[];
+  milestones: TimelineMilestone[];
+}
+/** V1 3-phase execution roadmap (90-day style). */
+export interface RoadmapPhase {
+  phase: string;
+  timeframe: string;
+  title: string;
+  deliverables: string[];
+}
+/** V2 4-Act sales proposal wrapper (narrative pillars, chapter map, topic pillars, 4-workstream timeline). */
+export interface ProposalPlan {
+  version?: string;
+  headline?: string;
+  subheadline?: string;
+  /** Exactly 3 narrative pillars for the cover page. */
+  pillars: NarrativePillar[];
+  /** 4-part chapter map for the cover page. */
+  chapters?: ChapterMapItem[];
+  /** 3 "how we turn topic demand into bookings" pillars. */
+  topicExecutionPillars?: TopicExecutionPillar[];
+  workstreamTimeline?: WorkstreamTimeline;
 }

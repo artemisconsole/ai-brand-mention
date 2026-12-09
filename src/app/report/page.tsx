@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PitchReport } from "@/components/pitch/PitchReport";
+import { PitchReport, type ReportLayout } from "@/components/pitch/PitchReport";
 import { PrintButton } from "@/components/pitch/PrintButton";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import { AGENCIES, type Agency } from "@/lib/pitch/shared";
@@ -19,12 +19,22 @@ export default function ReportPage() {
   const [input, setInput] = useState<PitchInput | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [agency, setAgency] = useState<Agency>("hop");
+  const [layout, setLayout] = useState<ReportLayout>("v2");
 
   useEffect(() => {
     // Nested function so the one-shot localStorage read isn't a synchronous setState in the effect body.
     function loadReport() {
       try {
-        const k = new URLSearchParams(window.location.search).get("k");
+        const params = new URLSearchParams(window.location.search);
+        // Self-contained demo (?demo=trek): load a baked-in sample run, no localStorage/pipeline needed.
+        if (params.get("demo")) {
+          import("@/lib/pitch/demoData").then((m) => {
+            setInput(m.TREK_DEMO);
+            setLoaded(true);
+          });
+          return;
+        }
+        const k = params.get("k");
         const raw = k ? localStorage.getItem(`abm.report.${k}`) : null;
         if (raw) setInput(JSON.parse(raw) as PitchInput);
       } catch {
@@ -49,8 +59,32 @@ export default function ReportPage() {
       {pitch ? (
         <PitchReport
           pitch={pitch}
+          layout={layout}
           actions={
             <>
+              <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report layout">
+                {(
+                  [
+                    ["v2", "Proposal · 4-Act"],
+                    ["v1", "Classic snapshot"],
+                  ] as Array<[ReportLayout, string]>
+                ).map(([id, lbl]) => {
+                  const on = layout === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setLayout(id)}
+                      className="rounded-md px-2.5 py-1 font-medium transition-colors"
+                      style={on ? { background: "#111", color: "#fff" } : { color: "#444" }}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report branding">
                 {AGENCIES.map((a) => {
                   const on = agency === a;

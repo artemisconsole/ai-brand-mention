@@ -2,7 +2,8 @@ import { countMentions, matchesBrand } from "../mentions";
 import type { AnalysisSummary, Leaderboard, LeaderboardEntry, PromptResult, SubjectType } from "../types";
 import { computeMetrics, type AnswerRow, type BrandInfo, type PitchMetrics } from "./metrics";
 import type { Agency, Engine } from "./shared";
-import type { Insight, PitchDetail } from "./types";
+import type { Insight, KeywordMatrix, PitchDetail, ProposalPlan, RoadmapPhase, TrafficAndTopics, TrafficForecast } from "./types";
+import { buildForecast } from "./forecast";
 
 /**
  * Turns one ChatGPT Mentions brand-mode run into the pitch report's data. It builds the answers/mentions the
@@ -29,6 +30,16 @@ export interface PitchInput {
   techAudit?: import("./types").TechAudit | null;
   /** Google organic (SEO) ranking for the project's service keywords, via SerpApi. */
   keywordRankings?: import("./types").KeywordRankings | null;
+  /** Buyer keyword ranking matrix (client + top-5 competitors), from a Semrush paste/import. */
+  keywordMatrix?: KeywordMatrix | null;
+  /** Brand vs non-brand organic traffic benchmark + priority topic architecture (AI-estimated). */
+  trafficAndTopics?: TrafficAndTopics | null;
+  /** Deterministic traffic forecast; auto-derived from trafficAndTopics when omitted. */
+  forecast?: TrafficForecast | null;
+  /** V2 4-Act sales wrapper (narrative pillars, chapter map, topic pillars, timeline). */
+  proposalPlan?: ProposalPlan | null;
+  /** V1 3-phase execution roadmap. */
+  roadmap?: RoadmapPhase[] | null;
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -207,6 +218,16 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
     opportunities: input.copy?.opportunities?.length ? input.copy.opportunities.slice(0, 3) : base.opportunities,
   };
 
+  // Deterministic forecast: use the supplied one, otherwise derive it from the traffic baseline when present.
+  const forecast =
+    input.forecast ??
+    (input.trafficAndTopics
+      ? buildForecast({
+          baselineOrganic: input.trafficAndTopics.baseline.monthlyTrafficTotal,
+          addressableVolume: input.trafficAndTopics.baseline.totalAddressableDemand,
+        })
+      : null);
+
   return {
     brandName: brand,
     domain: targetDomain,
@@ -220,5 +241,10 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
     report: { metrics, insight, topSources, finishedAt, summary: input.copy?.summary?.trim() || undefined },
     techAudit: input.techAudit ?? null,
     keywordRankings: input.keywordRankings ?? null,
+    keywordMatrix: input.keywordMatrix ?? null,
+    trafficAndTopics: input.trafficAndTopics ?? null,
+    forecast,
+    proposalPlan: input.proposalPlan ?? null,
+    roadmap: input.roadmap ?? null,
   };
 }
