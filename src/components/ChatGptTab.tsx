@@ -18,7 +18,8 @@ import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
-import type { PitchDetail, TechAudit, KeywordRankings } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
+import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
 import { fmtUsd, modelLabel } from "@/lib/chatgpt/pricing";
@@ -96,6 +97,10 @@ interface RunState {
   techAudit: TechAudit | null;
   /** SerpApi keyword (SEO) rankings, filled in after the run for project runs with keywords. */
   keywordRankings: KeywordRankings | null;
+  /** AI-estimated brand/non-brand traffic benchmark + priority topic hubs, filled in after the run. */
+  trafficAndTopics: TrafficAndTopics | null;
+  /** Buyer keyword ranking matrix parsed from a pasted Semrush export. */
+  keywordMatrix: KeywordMatrix | null;
 }
 
 type View = "projects" | "run" | "usage" | "settings";
@@ -132,6 +137,8 @@ const initialState: RunState = {
   copy: null,
   techAudit: null,
   keywordRankings: null,
+  trafficAndTopics: null,
+  keywordMatrix: null,
 };
 
 /** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
@@ -156,6 +163,72 @@ function reportFacts(detail: PitchDetail) {
     gapPrompts: (m.gaps ?? []).slice(0, 8).map((g) => ({ prompt: g.prompt, namedInstead: g.named.map((n) => n.name) })),
     topCitedSites: detail.report!.topSources.slice(0, 8).map((s) => ({ domain: s.domain, answers: s.count })),
   };
+}
+
+/** Optional paste box: a Semrush "Organic positions" export (TSV) becomes the buyer keyword ranking matrix. */
+function KeywordMatrixPaste({
+  targetDomain,
+  domainNames,
+  current,
+  onParsed,
+}: {
+  targetDomain: string;
+  domainNames: Record<string, string>;
+  current: KeywordMatrix | null;
+  onParsed: (m: KeywordMatrix | null) => void;
+}) {
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  function build() {
+    const res = parseKeywordMatrixTsv(text, { targetDomain: targetDomain || null, domainNames, searchEngineLabel: "Google Organic Top 10 · English" });
+    if (res.matrix) {
+      onParsed(res.matrix);
+      setMsg({ ok: true, text: `Loaded ${res.matrix.rows.length} keyword${res.matrix.rows.length === 1 ? "" : "s"} × ${res.matrix.competitors.length} sites${res.warnings.length ? ` · ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : ""}.` });
+    } else {
+      setMsg({ ok: false, text: res.errors[0] ?? "Could not read the paste." });
+    }
+  }
+  function clear() {
+    setText("");
+    setMsg(null);
+    onParsed(null);
+  }
+  return (
+    <details className="rounded-lg border" style={{ borderColor: "var(--border-hairline)", background: "var(--surface-1)" }}>
+      <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+        Buyer keyword matrix {current ? `· ${current.rows.length} keywords loaded` : "· paste Semrush export (optional)"}
+      </summary>
+      <div className="flex flex-col gap-2 px-4 pb-3.5">
+        <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          Paste a Semrush <b>Organic Positions</b> export (tab-separated): a header row with Keyword, Volume and Intent columns, then one column per competitor domain with its Google position. The client&rsquo;s own column is detected from its domain.
+        </p>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={5}
+          spellCheck={false}
+          placeholder={"Keyword\tVolume\tIntent\ttrekindonesia.com\tintrepidtravel.com\nkomodo tour\t2900\tTransactional\t8\t2"}
+          className="w-full resize-y rounded-md border px-3 py-2 font-mono text-xs"
+          style={{ borderColor: "var(--border-hairline)", background: "var(--surface-0, #fff)", color: "var(--text-primary)" }}
+        />
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={build} disabled={!text.trim()} className="rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50" style={{ background: "var(--text-primary)", color: "var(--surface-1)" }}>
+            Build matrix
+          </button>
+          {current ? (
+            <button type="button" onClick={clear} className="rounded-md border px-3 py-1.5 text-sm" style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}>
+              Clear
+            </button>
+          ) : null}
+          {msg ? (
+            <span className="text-xs" style={{ color: msg.ok ? "var(--text-secondary)" : "var(--status-critical, #D64545)" }}>
+              {msg.text}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </details>
+  );
 }
 
 export function ChatGptTab() {
@@ -300,6 +373,7 @@ export function ChatGptTab() {
     let copy: RunState["copy"] = null;
     let techAudit: TechAudit | null = null;
     let keywordRankings: KeywordRankings | null = null;
+    let trafficAndTopics: TrafficAndTopics | null = null;
     // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL.
     const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
     if (cap.summary && cap.leaderboard) {
@@ -367,6 +441,32 @@ export function ChatGptTab() {
         }
       }
       if (keywordRankings) setState((s) => ({ ...s, keywordRankings }));
+
+      // AI-estimated brand/non-brand traffic benchmark + priority topic hubs (and, via the adapter, the forecast).
+      // Uses the resolved competitor domains and, when present, the pasted keyword matrix as grounding.
+      try {
+        const competitorsTT = (m?.brands ?? [])
+          .filter((bb) => !bb.isTarget)
+          .map((bb) => ({ name: bb.name, domain: brandDomains[bb.name] ?? null }));
+        const tt = await fetch("/api/pitch/traffic-topics", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            brand,
+            domain: targetDomain || null,
+            category: detail?.profile.category,
+            location: (body.locations ?? [])[0],
+            competitors: competitorsTT,
+            openaiKey: body.openaiApiKey,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        if (tt?.trafficAndTopics && !tt.trafficAndTopics.mock) trafficAndTopics = tt.trafficAndTopics as TrafficAndTopics;
+      } catch {
+        // Traffic & topics are optional.
+      }
+      if (trafficAndTopics) setState((s) => ({ ...s, trafficAndTopics }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
@@ -385,6 +485,7 @@ export function ChatGptTab() {
         copy: copy ?? undefined,
         techAudit: techAudit ?? undefined,
         keywordRankings: keywordRankings ?? undefined,
+        trafficAndTopics: trafficAndTopics ?? undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -517,10 +618,10 @@ export function ChatGptTab() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold" style={{ color: "var(--text-primary)" }}>
-          Proposal Pitching
+          SEO/GEO Proposal Pitching
         </h2>
         <div className="self-start">
-          <Segmented value={view} options={VIEWS} onChange={setView} ariaLabel="Proposal Pitching view" />
+          <Segmented value={view} options={VIEWS} onChange={setView} ariaLabel="SEO/GEO Proposal Pitching view" />
         </div>
       </header>
 
@@ -609,12 +710,23 @@ export function ChatGptTab() {
                   copy: state.copy ?? undefined,
                   techAudit: state.techAudit ?? undefined,
                   keywordRankings: state.keywordRankings ?? undefined,
+                  trafficAndTopics: state.trafficAndTopics ?? undefined,
+                  keywordMatrix: state.keywordMatrix ?? undefined,
                 }}
               />
             ) : null}
             <ExportMenu name="Data" label="Export raw data" primary={!brandMode} sections={allSections} />
           </div>
         </div>
+      ) : null}
+
+      {summary && !state.running && brandMode && state.leaderboard ? (
+        <KeywordMatrixPaste
+          targetDomain={state.brandDomains[state.brand] || ""}
+          domainNames={Object.fromEntries(Object.entries(state.brandDomains).map(([name, domain]) => [domain, name]))}
+          current={state.keywordMatrix}
+          onParsed={(km) => setState((s) => ({ ...s, keywordMatrix: km }))}
+        />
       ) : null}
 
       {cost && (state.running || summary || cost.final) ? (

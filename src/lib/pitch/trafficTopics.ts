@@ -86,7 +86,7 @@ export function normaliseTrafficTopics(raw: unknown, input: TrafficTopicsInput):
 
   // --- Baseline -------------------------------------------------------------
   const b = (obj.baseline && typeof obj.baseline === "object" ? obj.baseline : {}) as Record<string, unknown>;
-  let brandedSharePct = Math.max(0, Math.min(100, toInt(b.brandedSharePct, 35)));
+  const brandedSharePct = Math.max(0, Math.min(100, toInt(b.brandedSharePct, 35)));
   const monthlyTrafficTotal = Math.max(0, toInt(b.monthlyTrafficTotal, 0));
   const nonBrandedSharePct = 100 - brandedSharePct;
   const baseline: TrafficBaseline = {
@@ -257,7 +257,7 @@ export async function buildTrafficTopics(
   input: TrafficTopicsInput,
   openaiKey?: string
 ): Promise<TrafficAndTopics> {
-  if (trafficTopicsMock(openaiKey)) return mockTrafficTopics(input);
+  if (trafficTopicsMock(openaiKey)) return { ...mockTrafficTopics(input), mock: true };
 
   try {
     const completion = await createChatCompletion(
