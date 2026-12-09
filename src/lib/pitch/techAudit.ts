@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { recordClaudeUsage } from "../claude/usage";
-import type { TechAudit, TechAuditCheck } from "./types";
+import type { TechAudit, TechAuditCheck, TechImpact, TechPriority } from "./types";
 
 /** The Claude model and price ($/1M tokens) used for the technical audit. */
 const MODEL = "claude-opus-5-5";
@@ -31,21 +31,53 @@ async function exists(url: string): Promise<boolean> {
 }
 
 const STATUSES = new Set(["good", "warn", "bad", "info"]);
+const PRIORITIES = new Set<TechPriority>(["P1", "P2", "P3", "passed"]);
+const IMPACTS = new Set<TechImpact>(["SEO + GEO", "GEO", "SEO", "GEO + UX"]);
+
+/** Legacy status → severity bucket (bad=blocker, warn=high, info=medium, good=verified). */
+export function priorityFromStatus(status: TechAuditCheck["status"]): TechPriority {
+  return status === "bad" ? "P1" : status === "warn" ? "P2" : status === "info" ? "P3" : "passed";
+}
+function statusFromPriority(p: TechPriority): TechAuditCheck["status"] {
+  return p === "P1" ? "bad" : p === "P2" ? "warn" : p === "P3" ? "info" : "good";
+}
+
 function sanitizeChecks(v: unknown): TechAuditCheck[] {
   if (!Array.isArray(v)) return [];
-  return v
+  const checks = v
     .map((c) => {
       const o = (c ?? {}) as Record<string, unknown>;
-      const status = String(o.status ?? "info").toLowerCase();
+      const rawPriority = String(o.priority ?? "").trim() as TechPriority;
+      const rawStatus = String(o.status ?? "").toLowerCase();
+      // Prefer an explicit priority; otherwise derive it from the legacy status; keep both in sync.
+      const priority: TechPriority = PRIORITIES.has(rawPriority)
+        ? rawPriority
+        : priorityFromStatus((STATUSES.has(rawStatus) ? rawStatus : "info") as TechAuditCheck["status"]);
+      const status = STATUSES.has(rawStatus) ? (rawStatus as TechAuditCheck["status"]) : statusFromPriority(priority);
+      const rawImpact = String(o.impact ?? "").trim() as TechImpact;
+      const impact = IMPACTS.has(rawImpact) ? rawImpact : undefined;
       return {
-        label: String(o.label ?? "").trim().slice(0, 120),
-        status: (STATUSES.has(status) ? status : "info") as TechAuditCheck["status"],
+        label: String(o.label ?? o.title ?? "").trim().slice(0, 120),
+        status,
+        priority,
+        impact,
         finding: String(o.finding ?? "").trim().slice(0, 600),
-        recommendation: o.recommendation ? String(o.recommendation).trim().slice(0, 600) : undefined,
-      };
+        recommendation: (o.recommendation ?? o.fix) ? String(o.recommendation ?? o.fix).trim().slice(0, 600) : undefined,
+      } as TechAuditCheck;
     })
     .filter((c) => c.label && c.finding)
     .slice(0, 16);
+  // Stable priority ordering for the UI: P1 → P2 → P3 → passed.
+  const rank: Record<TechPriority, number> = { P1: 0, P2: 1, P3: 2, passed: 3 };
+  return checks.sort((a, b) => rank[a.priority ?? priorityFromStatus(a.status)] - rank[b.priority ?? priorityFromStatus(b.status)]);
+}
+
+/** Short status label under the readiness gauge. */
+export function statusLabelFromScore(score: number | null): string {
+  if (score == null) return "Unknown";
+  if (score < 60) return "Action Required";
+  if (score < 80) return "Needs Work";
+  return "Search & AI Ready";
 }
 
 /** Pull the first JSON object out of a model reply (handles ```json fences and surrounding prose). */
@@ -99,10 +131,15 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
     `robots.txt:\n${robotsText}\n\n` +
     `Homepage <head> and start of body:\n${head}\n\n` +
     `Return JSON: {"summary": "2-3 sentences on overall technical/GEO readiness", "score": <0-100 integer>, ` +
-    `"checks": [{"label": "...", "status": "good|warn|bad|info", "finding": "what you observed", "recommendation": "a concrete fix (omit if good)"}]}. ` +
-    `Produce 8 to 14 checks covering: title tag, meta description, canonical URL, mobile viewport, Open Graph/Twitter cards, ` +
-    `structured data (JSON-LD schema.org), heading structure (single H1), robots meta and indexability, robots.txt + XML sitemap, ` +
-    `llms.txt for AI crawlers, HTTPS, and content clarity/depth for AI answer engines. Score reflects overall readiness.`;
+    `"checks": [{"label": "short check name", "priority": "P1|P2|P3|passed", "impact": "SEO + GEO|GEO|SEO|GEO + UX", ` +
+    `"finding": "1-2 sentences on what you observed", "recommendation": "1-2 sentence concrete fix (omit when priority is passed)"}]}. ` +
+    `priority: "P1" = critical blocker to resolve in month 1 (direct blocker to Google rendering or AI citation), ` +
+    `"P2" = high priority (strengthens discoverability/speed), "P3" = medium optimisation, "passed" = already healthy (no fix needed). ` +
+    `impact: which channels the issue affects. Keep findings and fixes concise (max 1-2 sentences each). ` +
+    `Produce 8 to 14 checks covering: structured data (JSON-LD schema.org entity graph), crawlable copy & heading hierarchy (single H1), ` +
+    `robots.txt asset/parameter blocking, llms.txt for AI crawlers, Open Graph/social entity signals, Core Web Vitals & page weight, ` +
+    `internal linking/topic silos, XML sitemap & canonical hygiene, HTTPS/SSL, robots meta & snippet permissions, mobile viewport, and title/meta baseline. ` +
+    `Include a realistic mix of P1/P2/P3 issues and genuinely-passed checks. Score reflects overall readiness.`;
 
   try {
     const resp = await client.messages.create({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content: user }] });
@@ -117,10 +154,12 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
 
     const json = parseJson(text);
     const score = Number(json.score);
+    const finalScore = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : null;
     return {
       url,
       summary: String(json.summary ?? "").trim().slice(0, 1000),
-      score: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : null,
+      statusLabel: statusLabelFromScore(finalScore),
+      score: finalScore,
       checks: sanitizeChecks(json.checks),
       model: resp.model || MODEL,
       mock: false,
@@ -131,18 +170,27 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
 }
 
 function mockAudit(url: string): TechAudit {
+  const score = 54;
   return {
     url,
-    summary: "Mock technical audit (no Claude key). Add an Anthropic API key in Settings to run the real audit.",
-    score: 72,
+    summary:
+      "Core HTTPS, mobile viewport and indexability tags are intact, but three high-impact blockers restrict Google and AI retrieval: missing structured data, thin client-rendered copy with weak H1/H2 hierarchy, and overly broad robots.txt asset blocks.",
+    statusLabel: statusLabelFromScore(score),
+    score,
     mock: true,
     checks: [
-      { label: "Title tag", status: "good", finding: "A descriptive, unique title is present." },
-      { label: "Meta description", status: "warn", finding: "Present but generic.", recommendation: "Write a benefit-led description with the primary service and location." },
-      { label: "Structured data (JSON-LD)", status: "bad", finding: "No schema.org markup found.", recommendation: "Add Organization and Product/Service schema so AI engines can quote your facts." },
-      { label: "llms.txt for AI crawlers", status: "bad", finding: "No /llms.txt file.", recommendation: "Publish an llms.txt listing your key pages for AI answer engines." },
-      { label: "XML sitemap", status: "good", finding: "sitemap.xml is reachable." },
-      { label: "Mobile viewport", status: "good", finding: "Responsive viewport meta tag is set." },
+      { label: "Structured Data (JSON-LD Entity Graph)", status: "bad", priority: "P1", impact: "SEO + GEO", finding: "Generic WebPage markup with no Organization/Product/Offer or FAQPage entities, so LLMs cannot reliably parse your services, pricing or FAQs.", recommendation: "Deploy connected Organization schema on the homepage and Product/Service + Offer + FAQPage JSON-LD across hub and detail pages." },
+      { label: "Crawlable Copy & Heading Hierarchy (H1/H2)", status: "bad", priority: "P1", impact: "SEO + GEO", finding: "Key page copy is minimal or injected dynamically, and several pages lack a single descriptive H1 targeting non-brand intent.", recommendation: "Set one keyword-aligned H1 per hub page, then semantic H2 sections for highlights, options and direct Q&A facts." },
+      { label: "robots.txt Asset & Parameter Blocking", status: "bad", priority: "P1", impact: "SEO", finding: "Wildcard rules disallow theme/plugin directories and all query strings, preventing Googlebot from rendering versioned CSS/JS.", recommendation: "Allow static CSS/JS directories, replace broad '/*?' with targeted rules, and verify the rendered DOM in Search Console." },
+      { label: "llms.txt & AI Crawler Guidance", status: "warn", priority: "P2", impact: "GEO", finding: "No /llms.txt at the domain root, so AI crawlers have no curated index of flagship pages, credentials or terms.", recommendation: "Publish a clean /llms.txt summarising positioning and linking to the key hub, FAQ and enquiry pages." },
+      { label: "Open Graph & Social Entity Signals", status: "warn", priority: "P2", impact: "GEO + UX", finding: "Missing og:image previews and mismatched locale tags weaken third-party citation snippets.", recommendation: "Define 1200x630 og:image tags with descriptive alt text per hub and standardise locale metadata." },
+      { label: "Core Web Vitals & Page Weight", status: "warn", priority: "P2", impact: "SEO", finding: "Uncompressed gallery imagery and duplicate tracking tags push mobile LCP above 4s on landing pages.", recommendation: "Convert heroes to WebP with responsive srcset, consolidate tracking, and target mobile LCP under 2.5s." },
+      { label: "Internal Linking & Topic Hub Silos", status: "info", priority: "P3", impact: "SEO + GEO", finding: "Detail pages sit isolated from topic hubs, diluting topical authority across clusters.", recommendation: "Implement hub-and-spoke breadcrumbs and contextual cross-links between hubs and supporting pages." },
+      { label: "XML Sitemap & Canonical Hygiene", status: "info", priority: "P3", impact: "SEO", finding: "The sitemap includes thin tag/archive URLs alongside core pages, wasting crawl budget.", recommendation: "Noindex thin archives, prune low-value URLs and enforce self-referencing HTTPS canonicals." },
+      { label: "HTTPS & SSL Security", status: "good", priority: "passed", impact: "SEO", finding: "Primary URLs serve HTTP 200 over HTTPS with clean redirects." },
+      { label: "Robots Meta & Snippet Permissions", status: "good", priority: "passed", impact: "GEO", finding: "index, follow, max-snippet:-1 and max-image-preview:large allow full rich snippets and AI previews." },
+      { label: "Mobile Viewport Configuration", status: "good", priority: "passed", impact: "SEO", finding: "A responsive viewport meta tag is implemented site-wide." },
+      { label: "Core Brand Title & Meta Baseline", status: "good", priority: "passed", impact: "SEO", finding: "Brand title and meta description tags are present without truncation." },
     ],
   };
 }
