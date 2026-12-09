@@ -14,7 +14,7 @@ import { pct, summarySentences } from "@/lib/pitch/summary";
 import { figtree } from "./figtree";
 import { ProposalCoverPage, ProposalThankYouPage } from "./ProposalPages";
 import { Bar, BrandMark, Card, EngineMark, niceMax, v } from "./primitives";
-import { KeywordMatrixSection, TrafficTopicsSection, TrafficForecastSection, TechnicalAuditSection } from "./sections";
+import { CompetitorRankingSection, KeywordMatrixSection, TrafficTopicsSection, TrafficForecastSection, TechnicalAuditSection } from "./sections";
 
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -451,40 +451,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                   </Card>
                 </div>
 
-                <h2 className="text-lg font-semibold">Competitive landscape</h2>
-                <Card title="Competitor ranking" note={`${m.brands[0]?.name ?? ""} leads by visibility, share of voice and first-listed answers.`}>
-                  <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="text-left text-xs text-[var(--pr-muted)]">
-                        <th className="w-8 pb-2 font-medium">#</th>
-                        <th className="pb-2 font-medium">Brand</th>
-                        <th className="pb-2 text-right font-medium">Visibility</th>
-                        <th className="pb-2 text-right font-medium">SOV</th>
-                        <th className="pb-2 pl-3 text-right font-medium">Listed first</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {table.map((b) => {
-                        const rank = m.brands.indexOf(b) + 1;
-                        return (
-                          <tr key={b.name} className={`border-t border-[var(--pr-line)] ${b.isTarget ? "bg-[var(--pr-soft)] font-semibold" : ""}`}>
-                            <td className="py-3.5 tabular-nums text-[var(--pr-muted)]">{rank}</td>
-                            <td className="py-3.5">
-                              <span className="flex items-center gap-2">
-                                <BrandMark name={b.name} domain={b.domain} favicon={b.favicon} colour={colours.get(b.name)!} />
-                                <span className="truncate">{b.name}</span>
-                                {b.isTarget && <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>}
-                              </span>
-                            </td>
-                            <td className="py-3.5 text-right tabular-nums">{pct(b.visibility)}</td>
-                            <td className="py-3.5 text-right tabular-nums">{pct(b.shareOfVoice)}</td>
-                            <td className="py-3.5 pl-3 text-right tabular-nums">{b.firstListed || "–"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </Card>
+                <CompetitorRankingSection brands={table} target={m.target} colours={colours} answered={m.answered} theme={theme} />
 
                 {pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? (
                   <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} />
