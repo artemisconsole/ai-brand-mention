@@ -14,7 +14,21 @@ import { pct, summarySentences } from "@/lib/pitch/summary";
 import { figtree } from "./figtree";
 import { ProposalCoverPage, ProposalThankYouPage } from "./ProposalPages";
 import { Bar, BrandMark, Card, EngineMark, niceMax, v } from "./primitives";
-import { CompetitorRankingSection, KeywordMatrixSection, TrafficTopicsSection, TrafficForecastSection, TechnicalAuditSection } from "./sections";
+import {
+  CompetitorRankingSection,
+  KeywordMatrixSection,
+  TrafficTopicsSection,
+  TrafficForecastSection,
+  TechnicalAuditSection,
+  ExecutiveBriefSection,
+  ActStepper,
+  PartOpenerBanner,
+  WorkstreamTimelineSection,
+  type BriefKpi,
+} from "./sections";
+import { buildProposalPlan } from "@/lib/pitch/proposalPlan";
+
+export type ReportLayout = "v1" | "v2";
 
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -294,7 +308,7 @@ function KeywordRankingsSection({ rankings, colours, theme }: { rankings: Keywor
   );
 }
 
-export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: ReactNode }) {
+export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDetail; actions?: ReactNode; layout?: ReportLayout }) {
   const report = pitch.report;
   if (!report) return null;
   const theme = THEMES[pitch.agency];
@@ -302,9 +316,25 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
   const colours = colourMap(m.brands, theme);
   const date = dateOf(report.finishedAt);
   const countries = (pitch.profile.countries ?? [pitch.profile.market.location]).join(", ");
+  // V2 4-Act proposal plan: use the explicit one if provided, else derive it deterministically from the facts.
+  const plan = layout === "v2" ? (pitch.proposalPlan ?? buildProposalPlan(pitch)) : pitch.proposalPlan ?? null;
   const coverSubheadline =
+    plan?.subheadline ||
     pitch.proposalPlan?.subheadline ||
     `A plan to grow ${pitch.brandName}'s visibility across organic search (SEO) and AI search (GEO), and turn that demand into enquiries.`;
+
+  // V2 executive-brief KPI strip + "why act now", all derived from the computed facts.
+  const fc = pitch.forecast;
+  const fcM12 = fc?.months[fc.months.length - 1];
+  const demand = pitch.trafficAndTopics?.baseline.totalAddressableDemand ?? 0;
+  const briefKpis: BriefKpi[] = [
+    { value: pct(m.target.visibility), label: "AI search visibility" },
+    { value: demand ? `${Math.round(demand).toLocaleString("en-US")}` : "—", label: "Untapped searches/mo" },
+    { value: fcM12 ? `${Math.round(fcM12.organic + fcM12.aiSearch).toLocaleString("en-US")}` : "—", label: "Projected visits/mo (M12)" },
+    { value: fc ? `~${fc.commercialImpact.month12Enquiries}` : "—", label: "Enquiries/mo (M12)" },
+  ];
+  const leaderName = m.brands[0]?.isTarget ? null : m.brands[0]?.name;
+  const whyActNow = `${leaderName ? `${leaderName} and other competitors are already named by the AI engines and rank for the buyer keywords you don't. ` : ""}Every month without the technical fixes, topic hubs and AI-citation work is non-brand demand compounding to them, not ${pitch.brandName}. Starting now captures it while the AI-search landscape is still forming.`;
   const top = m.brands.slice(0, 6);
   const chartRows = top.some((b) => b.isTarget) ? top : [...top.slice(0, 5), m.target];
   const engineRows = (chartRows.length > 5 ? [...chartRows.filter((b) => !b.isTarget).slice(0, 4), m.target] : chartRows).sort((a, b) => b.mentions - a.mentions);
@@ -315,6 +345,133 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
   ];
   const table = m.brands.slice(0, 10);
   if (!table.some((b) => b.isTarget)) table.push(m.target);
+  // Shared content blocks, used by both the V1 continuous layout and the V2 4-Act layout.
+  const summaryInsight = (
+    <>
+      <p className="whitespace-pre-line text-[15px] leading-relaxed">{report.summary || summarySentences(m, countries, date)}</p>
+      {report.insight.insight && (
+        <div className="mt-4 flex gap-3 rounded-xl bg-[var(--pr-soft)] p-4 text-[14px] leading-relaxed">
+          <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0" fill="none" stroke={theme.you} strokeWidth="1.6" aria-hidden>
+            <path d="M7.5 15h5M8 17.5h4M10 2.5a5.5 5.5 0 0 0-3.2 10c.5.4.7.9.7 1.5h5c0-.6.2-1.1.7-1.5A5.5 5.5 0 0 0 10 2.5z" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <p>{report.insight.insight}</p>
+        </div>
+      )}
+    </>
+  );
+  const geoSnapshot = (
+    <>
+      <Card title="Visibility score" note="Share of AI answers that name each brand.">
+        <p className="-mt-1 mb-4 text-[32px] font-semibold tabular-nums tracking-[-0.01em]">{pct(m.target.visibility)}</p>
+        <VisibilityBars rows={chartRows} colours={colours} />
+      </Card>
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card title="Share of voice" note="Each brand's share of all brand mentions in the answers.">
+          <div className="flex flex-wrap items-center gap-5">
+            <Donut slices={slices} centre={pct(m.target.shareOfVoice)} label="Share of voice" />
+            <ul className="min-w-0 flex-1 space-y-2 text-[13px]">
+              {slices.map((s) => (
+                <li key={s.name} className="flex items-center gap-2">
+                  <span className="pr-ink inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.colour }} />
+                  {s.domain !== undefined && <BrandMark name={s.name} domain={s.domain} favicon={s.favicon} colour={s.colour} size={16} />}
+                  <span className={`min-w-0 flex-1 truncate ${s.name === m.target.name ? "font-semibold" : ""}`}>{s.name}</span>
+                  <span className="tabular-nums">{pct(s.value)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+        <Card title="Visibility by engine" note="Share of each engine's answers that name the brand.">
+          <EngineBars rows={engineRows} theme={theme} answered={m.answered} colours={colours} />
+        </Card>
+      </div>
+    </>
+  );
+  const promptGaps =
+    m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0 ? (
+      <>
+        <h2 className="text-lg font-semibold">Prompt and model gaps</h2>
+        <PromptTable pitch={pitch} gaps={m.gaps} all={m.allPrompts ?? null} colours={colours} theme={theme} />
+      </>
+    ) : null;
+  const oppsSources = (
+    <div className="grid gap-6 md:grid-cols-2">
+      {report.insight.opportunities.length > 0 && (
+        <Card title="Opportunities">
+          <ol className="space-y-3 text-[13px] leading-relaxed">
+            {report.insight.opportunities.map((o, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="pr-ink flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={{ background: theme.you, color: theme.onYou }}>
+                  {i + 1}
+                </span>
+                <span>{o}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+      {report.topSources.length > 0 && (
+        <Card title="Where AI gets its answers" note="Sites cited most often across the answers.">
+          <ul className="space-y-2 text-[13px]">
+            {report.topSources.map((s) => (
+              <li key={s.domain} className="flex items-center gap-2">
+                <BrandMark name={s.domain} domain={s.domain} colour={theme.other} size={18} />
+                <span className="min-w-0 flex-1 truncate">{s.domain}</span>
+                <span className="tabular-nums text-[var(--pr-muted)]">{s.count} answers</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+  const keywordMatrixBlock = pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null;
+  const keywordRankingsBlock = pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} /> : null;
+  const trafficTopicsBlock = pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null;
+  const forecastBlock = pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null;
+  const techAuditBlock = pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null;
+  const competitorRankingBlock = <CompetitorRankingSection brands={table} target={m.target} colours={colours} answered={m.answered} theme={theme} />;
+
+  // V2 4-Act proposal body (built only when a plan is available, i.e. in the V2 layout).
+  const v2Body = plan ? (
+    <>
+      <div>
+        <ExecutiveBriefSection plan={plan} kpis={briefKpis} whyActNow={whyActNow} theme={theme} />
+      </div>
+
+      <div className="pr-actbreak space-y-6">
+        <ActStepper chapters={plan.chapters} active={1} theme={theme} />
+        <PartOpenerBanner num="01" title="Audit & Overview" tagline="Here’s where you are" theme={theme} />
+        <div className="pr-keep">{summaryInsight}</div>
+        {geoSnapshot}
+        {competitorRankingBlock}
+        {techAuditBlock}
+      </div>
+
+      <div className="pr-actbreak space-y-6">
+        <ActStepper chapters={plan.chapters} active={2} theme={theme} />
+        <PartOpenerBanner num="02" title="Opportunities & Gaps" tagline="What we can help you do" theme={theme} />
+        {keywordMatrixBlock}
+        {keywordRankingsBlock}
+        {promptGaps}
+        {oppsSources}
+        {trafficTopicsBlock}
+      </div>
+
+      <div className="pr-actbreak space-y-6">
+        <ActStepper chapters={plan.chapters} active={3} theme={theme} />
+        <PartOpenerBanner num="03" title="Projected Results" tagline="What success looks like" theme={theme} />
+        {forecastBlock ?? <p className="text-[13px] text-[var(--pr-muted)]">A traffic baseline is needed to generate the 12-month forecast.</p>}
+      </div>
+
+      <div className="pr-actbreak space-y-6">
+        <ActStepper chapters={plan.chapters} active={4} theme={theme} />
+        <PartOpenerBanner num="04" title="Action Timeline" tagline="How we deliver together" theme={theme} />
+        {plan.workstreamTimeline ? <WorkstreamTimelineSection timeline={plan.workstreamTimeline} theme={theme} /> : null}
+      </div>
+    </>
+  ) : null;
+
   const style = {
     "--pr-you": theme.you,
     "--pr-ink": theme.ink,
@@ -365,6 +522,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                      -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .pr-cover { break-after: page; }
           .pr-thankyou { break-before: page; }
+          /* V2: each act (Part 01-04) starts on a fresh A4 page. */
+          .pr-actbreak { break-before: page; }
         }
       `}</style>
       {actions && <div className="pr-noprint mx-auto flex max-w-[880px] flex-wrap items-center justify-end gap-2 px-4 pt-4">{actions}</div>}
@@ -403,6 +562,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
               </header>
 
               <div className="space-y-6 px-8 py-7">
+                {layout === "v2" ? v2Body : (
+                <>
                 <div className="pr-keep">
                   <p className="text-sm font-semibold text-[var(--pr-you)]">Executive AI visibility</p>
                   <h1 className="mt-1 flex items-center gap-3 text-[28px] font-bold leading-tight tracking-[-0.01em]">
@@ -501,6 +662,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                 {pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null}
 
                 {pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null}
+                </>
+                )}
 
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>

@@ -12,6 +12,9 @@ import type {
   TrafficForecast,
   TechAudit,
   TechPriority,
+  ProposalPlan,
+  WorkstreamTimeline,
+  TimelineAccent,
 } from "@/lib/pitch/types";
 import type { PitchTheme } from "@/lib/pitch/themes";
 import type { BrandScore } from "@/lib/pitch/metrics";
@@ -626,6 +629,204 @@ export function TechnicalAuditSection({ audit, theme }: { audit: TechAudit; them
             </div>
           </div>
         )}
+      </Card>
+    </>
+  );
+}
+
+// ===========================================================================
+// V2 — 4-Act proposal chrome: executive brief, act stepper, part banners, timeline
+// ===========================================================================
+
+export interface BriefKpi {
+  value: string;
+  label: string;
+}
+
+/** Running 4-step act stepper shown at the top of each V2 part. `active` is 1-based. */
+export function ActStepper({ chapters, active, theme }: { chapters: ProposalPlan["chapters"]; active: number; theme: PitchTheme }) {
+  if (!chapters || !chapters.length) return null;
+  return (
+    <div className="pr-keep flex flex-wrap gap-1.5">
+      {chapters.map((c, i) => {
+        const on = i + 1 === active;
+        const done = i + 1 < active;
+        return (
+          <div
+            key={c.num}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5"
+            style={on ? { background: theme.you, borderColor: theme.you, color: theme.onYou } : { borderColor: "var(--pr-line)", color: done ? "var(--pr-ink)" : "var(--pr-muted)" }}
+          >
+            <span className={`text-[12px] font-bold tabular-nums ${on ? "" : "opacity-70"}`}>{c.num}</span>
+            <span className="truncate text-[11px] font-medium leading-tight">{c.title}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Tinted "PART 0X" opener banner that introduces each act. */
+export function PartOpenerBanner({ num, title, tagline, theme }: { num: string; title: string; tagline: string; theme: PitchTheme }) {
+  return (
+    <div className="pr-keep overflow-hidden rounded-2xl" style={{ background: `${theme.you}0f`, border: `1px solid ${theme.you}2b` }}>
+      <div className="flex items-center gap-4 px-5 py-4">
+        <span className="text-[34px] font-bold leading-none tabular-nums" style={{ color: theme.you }}>
+          {num}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: theme.you }}>
+            Part {num}
+          </p>
+          <p className="text-[18px] font-bold leading-tight">{title}</p>
+          <p className="text-[12px] text-[var(--pr-muted)]">{tagline}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** V2 page 1: hero + 3 narrative pillars + KPI strip + "why act now" + chapter map. */
+export function ExecutiveBriefSection({ plan, kpis, whyActNow, theme }: { plan: ProposalPlan; kpis: BriefKpi[]; whyActNow: string; theme: PitchTheme }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-sm font-semibold" style={{ color: theme.you }}>
+          Executive proposal brief
+        </p>
+        <h1 className="mt-1 text-[26px] font-bold leading-tight tracking-[-0.01em]">{plan.headline ?? "SEO & GEO Growth Proposal"}</h1>
+        {plan.subheadline && <p className="mt-1.5 max-w-[42rem] text-[14px] leading-relaxed text-[var(--pr-muted)]">{plan.subheadline}</p>}
+      </div>
+
+      {/* 3 narrative pillars */}
+      <div className="grid gap-4 md:grid-cols-3">
+        {plan.pillars.map((p) => (
+          <Card key={p.act} className="p-4! flex flex-col">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: theme.you }}>
+              {p.act}
+            </p>
+            <p className="mt-1 text-[13px] font-medium text-[var(--pr-muted)]">{p.subtitle}</p>
+            <p className="mt-3 text-[16px] font-bold leading-tight">{p.headlineStat}</p>
+            <p className="mt-2 text-[12px] leading-relaxed text-[var(--pr-muted)]">{p.body}</p>
+          </Card>
+        ))}
+      </div>
+
+      {/* Uniform KPI strip */}
+      {kpis.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {kpis.map((k) => (
+            <div key={k.label} className="rounded-xl border border-[var(--pr-line)] bg-[var(--pr-soft)] px-3 py-3">
+              <p className="text-[22px] font-semibold tabular-nums leading-none" style={{ color: theme.you }}>
+                {k.value}
+              </p>
+              <p className="mt-1.5 text-[11px] leading-tight text-[var(--pr-muted)]">{k.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Why act now */}
+      <div className="rounded-2xl p-4" style={{ background: `${theme.you}0f`, border: `1px solid ${theme.you}33` }}>
+        <p className="flex items-start gap-2.5 text-[13px] leading-relaxed">
+          <svg viewBox="0 0 20 20" className="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke={theme.you} strokeWidth="1.7" aria-hidden>
+            <path d="M10 2.5v6l3 1.5M10 17.5a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>
+            <span className="font-semibold" style={{ color: theme.you }}>
+              Why act now.
+            </span>{" "}
+            {whyActNow}
+          </span>
+        </p>
+      </div>
+
+      {/* Chapter map */}
+      {plan.chapters && plan.chapters.length > 0 && (
+        <Card title="What this proposal covers">
+          <ul className="divide-y divide-[var(--pr-line)]">
+            {plan.chapters.map((c) => (
+              <li key={c.num} className="flex items-center gap-4 py-2.5">
+                <span className="text-[20px] font-bold tabular-nums" style={{ color: theme.you }}>
+                  {c.num}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-semibold">{c.title}</p>
+                  <p className="text-[12px] text-[var(--pr-muted)]">{c.tagline}</p>
+                </div>
+                <span className="text-[11px] text-[var(--pr-muted)]">{c.pages}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const ACCENT_VAR: Record<TimelineAccent, (t: PitchTheme) => string> = {
+  primary: (t) => t.you,
+  secondary: (t) => t.series[0] ?? t.other,
+  ai: (t) => t.series[1] ?? t.series[0] ?? t.other,
+  positive: () => "#16A34A",
+};
+
+/** Act 04: 4-workstream parallel 12-month timeline + milestone checkpoints. */
+export function WorkstreamTimelineSection({ timeline, theme }: { timeline: WorkstreamTimeline; theme: PitchTheme }) {
+  return (
+    <>
+      <SectionHeading>Action timeline</SectionHeading>
+      <Card title="How we deliver together" note="Four workstreams run in parallel across the year. Milestones mark the checkpoints you can hold us to.">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] border-collapse text-[12px]">
+            <thead>
+              <tr>
+                <th className="w-40 pb-2 pr-3 text-left align-bottom text-[11px] font-medium text-[var(--pr-muted)]">Workstream</th>
+                {timeline.phases.map((p) => (
+                  <th key={p.id} className="px-2 pb-2 text-left align-bottom">
+                    <span className="block text-[12px] font-semibold">{p.label}</span>
+                    <span className="block text-[10px] font-normal text-[var(--pr-muted)]">{p.range}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {timeline.tracks.map((t) => {
+                const accent = ACCENT_VAR[t.accent](theme);
+                return (
+                  <tr key={t.name} className="border-t border-[var(--pr-line)] align-top">
+                    <td className="py-2.5 pr-3">
+                      <span className="block font-semibold leading-tight">{t.name}</span>
+                      <span className="pr-ink mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ background: `${accent}1f`, color: accent }}>
+                        {t.tag}
+                      </span>
+                    </td>
+                    {t.cells.map((cell, i) => (
+                      <td key={i} className="px-2 py-2.5">
+                        <div className="rounded-lg border-l-[3px] bg-[var(--pr-soft)] px-2.5 py-2 text-[11px] leading-snug text-[var(--pr-muted)]" style={{ borderColor: accent }}>
+                          {cell}
+                        </div>
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Milestone checkpoints */}
+        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--pr-line)] pt-4 sm:grid-cols-4">
+          {timeline.milestones.map((ms) => (
+            <div key={ms.month} className="rounded-xl border border-[var(--pr-line)] px-3 py-2.5">
+              <p className="text-[13px] font-bold" style={{ color: theme.you }}>
+                {ms.month}
+              </p>
+              <p className="mt-0.5 text-[12px] font-semibold leading-tight">{ms.title}</p>
+              <p className="mt-0.5 text-[10px] leading-tight text-[var(--pr-muted)]">{ms.detail}</p>
+            </div>
+          ))}
+        </div>
       </Card>
     </>
   );
