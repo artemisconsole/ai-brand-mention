@@ -1,0 +1,130 @@
+/* Artemis Digital — generated from tokens.json */
+:root, [data-theme="light"] {
+  --brand-orange: #e1451d; /* Artemis Orange, the one brand hue. Primary buttons, highlights, orange panels and large display accents. On white it is 4.1:1, so orange text on white must be 24px+ (or bold 19px+); smaller orange text uses `accent-text`. */
+  --brand-black: #000000; /* Core palette black. Body text and logos on white; the ground of dark layouts. */
+  --brand-white: #ffffff; /* Core palette white. The default page ground; text and reversed logos on black or orange. */
+  --surface: var(--brand-white); /* Page and section background. */
+  --surface-accent: var(--brand-orange); /* Full-bleed orange panels, banners and the primary button fill. Put `on-accent` text on it. */
+  --surface-inverse: var(--brand-black); /* Contrast bands (footer, stat strip) set against `surface`. Put `ink-inverse` text on it. */
+  --ink: var(--brand-black); /* Headlines and body copy on `surface` (21:1 in both themes). */
+  --ink-muted: #4d4d4d; /* Supporting grey (derived, not in the core palette). Captions, meta and taglines on `surface`: 8.5:1 light, 10:1 dark. */
+  --ink-inverse: var(--brand-white); /* Text on `surface-inverse`. */
+  --on-accent: var(--brand-black); /* Text on `surface-accent` / `brand-orange` at any size (5.1:1). White on orange is 4.1:1: allowed for headlines 24px+ (or bold 19px+) and for the white logo, not for body copy or small button labels. */
+  --accent-text: #c63c18; /* Orange links and inline emphasis at text sizes on `surface`. Light: a deepened orange (derived) at 5.2:1 on white, because brand orange on white is 4.1:1. Dark: brand orange, 5.1:1 on black. */
+  --line: #d9d9d9; /* Decorative hairline dividers between sections and table rows (derived grey). Not for control borders. */
+  --line-strong: var(--brand-black); /* Input and outline-button borders, and the focus ring (solid, 2px): 21:1 on `surface`, 5.1:1 on `brand-orange` in light (focus ring on orange in dark: 4.1:1, still above 3:1). */
+}
+[data-theme="dark"] {
+  --surface: var(--brand-black);
+  --surface-accent: var(--brand-orange);
+  --surface-inverse: var(--brand-white);
+  --ink: var(--brand-white);
+  --ink-muted: #b3b3b3;
+  --ink-inverse: var(--brand-black);
+  --on-accent: var(--brand-black);
+  --accent-text: var(--brand-orange);
+  --line: #333333;
+  --line-strong: var(--brand-white);
+}
+:root {
+  --space-1: 4px; /* Icon-to-label gaps, tight inline spacing. */
+  --space-2: 8px; /* Gaps inside controls; eyebrow to heading. */
+  --space-3: 16px; /* Button padding (x), paragraph spacing, small card padding. */
+  --space-4: 24px; /* Card padding, grid gutters; also the heavy stroke weight of brand line graphics. */
+  --space-5: 32px; /* Gaps between related blocks. */
+  --space-6: 48px; /* Page side margins on desktop; spacing between groups. */
+  --space-7: 64px; /* Gaps between page sections. */
+  --space-8: 96px; /* Hero and major section padding. */
+  --radius-none: 0; /* Default: cards, panels, images, inputs. */
+  --radius-sm: 2px; /* Buttons and tags, a slight softening only. */
+  --radius-pill: 999px; /* Pills, chips and circular icon buttons. */
+  --stroke-hair: 1px; /* Dividers in `line`. */
+  --stroke-strong: 2px; /* Control borders and the focus ring in `line-strong`. */
+  --font-sans: "Archivo", system-ui, sans-serif;
+  --text-display-xl: 800 88px/0.95 var(--font-sans); /* Hero headline, one per page. Short, punchy lines. */
+  --text-display: 800 64px/1 var(--font-sans); /* Section openers, campaign key lines, deck title slides. */
+  --text-h1: 700 44px/1.1 var(--font-sans); /* Page titles. */
+  --text-h2: 700 32px/1.15 var(--font-sans); /* Section headings. */
+  --text-h3: 600 24px/1.25 var(--font-sans); /* Card titles, sub-sections. */
+  --text-body-lg: 400 18px/28px var(--font-sans); /* Intro paragraphs and lead copy. */
+  --text-body: 400 16px/24px var(--font-sans); /* Default running text. */
+  --text-caption: 400 13px/18px var(--font-sans); /* Captions, footnotes, chart sources. Use `ink-muted`. */
+  --text-eyebrow: 600 12px/16px var(--font-sans); /* All-caps labels above headings. Write the text in capitals. */
+}
+.display-xl {
+  font-family: var(--font-sans);
+  font-size: 88px;
+  line-height: 0.95;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.h1 {
+  font-family: var(--font-sans);
+  font-size: 44px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.h2 {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.h3 {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body-lg {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.eyebrow {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/Archivo-VariableFont_wdth%2Cwght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/Archivo-Italic-VariableFont_wdth%2Cwght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}

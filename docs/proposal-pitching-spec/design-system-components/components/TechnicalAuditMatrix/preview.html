@@ -1,0 +1,32 @@
+<!-- @dsCard height=260 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TechnicalAuditMatrix Preview</title>
+<style>
+  body { margin: 0; padding: 16px; background: var(--surface, #ffffff); color: var(--ink, #111111); font-family: var(--font-sans, "Poppins", system-ui, sans-serif); font-size: 11px; }
+  .item { border: 1px solid var(--border, #e3e0f5); border-radius: 12px; overflow: hidden; margin-bottom: 10px; }
+  .head { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; background: var(--surface-tint, #f4f2fd); border-bottom: 1px solid var(--border, #e3e0f5); }
+  .tag { padding: 2px 7px; border-radius: 6px; font-size: 8.5px; font-weight: 700; background: #fdf2f4; border: 1px solid #f5c2cd; color: #b91c3c; }
+  .imp { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--brand, #2e18cb); font-size: 8.5px; font-weight: 700; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; }
+  .col { padding: 9px 12px; }
+  .col + .col { border-left: 1px solid var(--border, #e3e0f5); }
+  .lbl { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted, #5a5870); margin-bottom: 3px; }
+  .col + .col .lbl { color: var(--brand, #2e18cb); }
+</style>
+</head>
+<body>
+<div class="item">
+  <div class="head">
+    <div><span class="tag">P1 · Critical</span> <strong style="margin-left:6px">Structured Data (JSON-LD Entity Graph)</strong></div>
+    <span class="imp">SEO + GEO</span>
+  </div>
+  <div class="cols">
+    <div class="col"><div class="lbl">Finding</div>Site uses generic WebPage markup with no TravelAgency or TouristTrip entities; LLMs cannot parse routes or pricing.</div>
+    <div class="col"><div class="lbl">Recommended Fix</div>Deploy connected Organization/TravelAgency schema on homepage and TouristTrip + FAQPage JSON-LD on all hub pages.</div>
+  </div>
+</div>
+</body>
+</html>

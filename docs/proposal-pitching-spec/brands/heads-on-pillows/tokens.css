@@ -1,0 +1,135 @@
+/* Heads on Pillows — generated from tokens.json */
+:root, [data-theme="light"] {
+  --brand: #2e18cb; /* Primary brand blue. The fill of solid buttons and key shapes on a white ground; as text, links and 2px control borders on `surface` and `surface-tint` in the light theme (9.9:1 on white). Never gradient-fade it into text. */
+  --white: #ffffff; /* Brand white. The page ground (`surface`) in the light theme, and the text color on every `brand` or gradient fill. */
+  --gradient-start: #2e17ca; /* First stop of `brand-gradient`, as supplied in the brand guidelines (one channel step from `brand`; they read as the same blue). White text on it is 10:1. */
+  --gradient-end: #8411eb; /* Last stop of `brand-gradient`, and the purple accent for small solid shapes. White text on it is 6.4:1; as text on `surface` it is 6.4:1. */
+  --surface: var(--white); /* Page and section ground. Light theme: white. Blue theme: brand blue, for hero bands and footers. Text on it: `ink`, `ink-muted`. */
+  --surface-tint: #f4f2fd; /* Quiet raised or alternate area on `surface`: cards, table stripes, hover wash. Light: a pale lavender tint of the brand blue (an addition, not from the guidelines). Blue: white at 12%. Text on it: `ink`, `ink-muted`. */
+  --ink: #111111; /* Body copy and headings that are not gradient, on `surface` and `surface-tint` (18.9:1 light; 10:1 blue). Near-black as seen on headsonpillows.com; confirm against the brand guidelines. */
+  --ink-muted: #5a5870; /* Secondary text, captions and metadata on `surface` and `surface-tint` (6.2:1 or better in both themes). */
+  --emphasis: var(--brand); /* The color that stands off `surface` in each theme: solid-button fill, 2px control borders, link text, key shapes. Flips to white on the blue ground so it never vanishes. */
+  --on-emphasis: var(--white); /* Text and icons on an `emphasis` fill (the solid button's label), 9.9:1 in both themes. */
+  --on-brand: var(--white); /* Text and icons on a `brand`, `gradient-start`/`gradient-end` or `brand-gradient` fill. Always white, in every theme. */
+  --border: #e3e0f5; /* Decorative hairlines and dividers only (about 1.3:1, below the 3:1 a meaningful border needs). Anything that marks a control uses `emphasis` instead. */
+  --focus-ring: var(--emphasis); /* Keyboard focus ring: 3px solid, offset 3px so a ground-colored gap separates it from the control. 9.9:1 against `surface` in both themes. */
+}
+[data-theme="blue"] {
+  --surface: var(--brand);
+  --surface-tint: #ffffff1f;
+  --ink: var(--white);
+  --ink-muted: #d6d2f6;
+  --emphasis: var(--white);
+  --on-emphasis: var(--brand);
+  --on-brand: var(--white);
+  --border: #ffffff40;
+  --focus-ring: var(--emphasis);
+}
+:root {
+  --space-1: 4px; /* Icon-to-text gap, tight inline gaps. */
+  --space-2: 8px; /* Gap between related controls; the gutter between tiles in graphics. */
+  --space-3: 12px; /* Compact padding. */
+  --space-4: 16px; /* Default gap and card padding. */
+  --space-6: 24px; /* Button side padding, group spacing. */
+  --space-8: 32px; /* Section inner padding. */
+  --space-12: 48px; /* Between content blocks; grid unit for graphics. */
+  --space-16: 64px; /* Between page sections. */
+  --radius-sm: 8px; /* Small chips and inputs. */
+  --radius-md: 12px; /* Panels; half the height of a 24px pill. */
+  --radius-lg: 24px; /* Cards and large tiles, the soft 'pillow' corner. */
+  --radius-full: 9999px; /* Buttons and pills in CSS. In SVG use half the short side instead. */
+  --brand-gradient: linear-gradient(135deg, #2e17ca 0%, #8411eb 100%); /* The signature gradient, `gradient-start` to `gradient-end`. Fill for one hero shape or button per view, and the fill of heading text via GradientText, on `surface` or `surface-tint` in the light theme only. */
+  --font-sans: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-display: 700 56px/64px var(--font-sans); /* Hero headline, once per page. Pair with GradientText on a light ground. */
+  --text-h1: 700 40px/48px var(--font-sans); /* Page title. */
+  --text-h2: 600 28px/36px var(--font-sans); /* Section heading. */
+  --text-h3: 600 20px/28px var(--font-sans); /* Card and sub-section heading. */
+  --text-body-lg: 400 18px/28px var(--font-sans); /* Intro paragraph under a headline. */
+  --text-body: 400 16px/26px var(--font-sans); /* Default reading text. */
+  --text-small: 400 14px/22px var(--font-sans); /* Captions, metadata, footnotes. */
+  --text-label: 600 15px/20px var(--font-sans); /* Buttons, links with arrows, form labels. */
+}
+.display {
+  font-family: var(--font-sans);
+  font-size: 56px;
+  line-height: 64px;
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+.h1 {
+  font-family: var(--font-sans);
+  font-size: 40px;
+  line-height: 48px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.h2 {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.h3 {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body-lg {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 26px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.small {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("fonts/Poppins-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("fonts/Poppins-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("fonts/Poppins-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("fonts/Poppins-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

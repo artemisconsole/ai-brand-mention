@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 3,
+  "note": "Merge the components array below into manifest.json of Heads on Pillows and/or Artemis Digital Design System packages.",
+  "components": [
+    {
+      "name": "CompetitorRanking",
+      "group": "Proposal · GEO",
+      "summary": "AI Search competitor leaderboard pairing visibility bars, ChatGPT vs Google AI mention chips, share of voice, first-listed counts, and an AI mention opportunity strip."
+    },
+    {
+      "name": "KeywordRankMatrix",
+      "group": "Proposal · SEO",
+      "summary": "Head-to-head Google organic Top-10 heatmap matrix pairing buyer keywords, monthly search volume and intent against You and top 5 competitors."
+    },
+    {
+      "name": "TrafficTopicOpportunity",
+      "group": "Proposal · Strategy",
+      "summary": "Branded vs non-branded organic traffic market benchmark stacked bar chart paired with a priority topic cluster and site keyword allocation table."
+    },
+    {
+      "name": "TrafficGrowthForecast",
+      "group": "Proposal · Forecast",
+      "summary": "12-month stacked Organic Search (SEO) and AI Search (GEO) traffic forecast SVG curve with 6-month milestone, CTR methodology box and commercial impact summary."
+    },
+    {
+      "name": "TechnicalAuditMatrix",
+      "group": "Proposal · Audit",
+      "summary": "Priority-grouped technical SEO & GEO audit matrix featuring a readiness gauge, severity counters, two-column Finding/Fix issue cards and a compact Passed checklist grid."
+    }
+  ]
+}

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Reference design specs & standalone generator scripts:
+    "docs/**",
   ]),
 ]);
 

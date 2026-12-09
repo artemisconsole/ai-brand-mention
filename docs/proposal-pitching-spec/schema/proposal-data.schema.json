@@ -1,0 +1,491 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://design-system.local/schemas/seo-geo-proposal-v2.schema.json",
+  "title": "SEO & GEO Growth Proposal Pitching Data",
+  "description": "Structured input schema for generating multi-brand SEO & GEO pitching proposals (Heads on Pillows & Artemis Digital). Populate from ChatGPT/Google AI Overview runs, Google SERP rank checks, organic traffic benchmarks, topic keyword research, CTR forecast models, and technical audits.",
+  "type": "object",
+  "required": [
+    "meta",
+    "executive",
+    "geoSnapshot",
+    "keywordMatrix",
+    "promptGaps",
+    "trafficAndTopics",
+    "forecast",
+    "technicalAudit",
+    "roadmap",
+    "methodology"
+  ],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["clientName", "domain", "market", "reportDate", "reportTitle", "promptCount", "engines"],
+      "properties": {
+        "clientName": { "type": "string" },
+        "clientMonogram": { "type": "string", "maxLength": 3 },
+        "domain": { "type": "string" },
+        "market": { "type": "string" },
+        "industry": { "type": "string" },
+        "reportDate": { "type": "string", "description": "Human-readable date, e.g. '8 Dec 2026'" },
+        "reportDateIso": { "type": "string", "format": "date" },
+        "reportTitle": { "type": "string" },
+        "promptCount": { "type": "integer", "minimum": 1 },
+        "engines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "answersCount"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "domain": { "type": "string", "description": "Domain for favicon resolution, e.g. 'chatgpt.com', 'google.com'" },
+              "answersCount": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "executive": {
+      "type": "object",
+      "required": ["summary", "keyTakeaway", "kpis"],
+      "properties": {
+        "summary": { "type": "string", "description": "2-4 sentences summarising current AI & Google position and total upside." },
+        "keyTakeaway": { "type": "string", "description": "Single sharpest commercial takeaway for decision-makers." },
+        "kpis": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["label", "value", "delta", "tone"],
+            "properties": {
+              "label": { "type": "string" },
+              "value": { "type": "string" },
+              "delta": { "type": "string" },
+              "tone": { "type": "string", "enum": ["neutral", "alert", "positive", "accent"] }
+            }
+          }
+        }
+      }
+    },
+    "geoSnapshot": {
+      "type": "object",
+      "required": ["totalMentions", "totalBrandsNamed", "competitors", "othersSharePct", "competitorOpportunityNote"],
+      "properties": {
+        "totalMentions": { "type": "integer" },
+        "totalBrandsNamed": { "type": "integer" },
+        "othersSharePct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "competitorOpportunityNote": { "type": "string", "description": "Bottom callout inside Competitor Ranking explaining the commercial AI mention opportunity." },
+        "competitors": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "type": "object",
+            "required": ["name", "domain", "isClient", "role", "visibilityPct", "sovPct", "chatgptCount", "googleAiCount", "listedFirst"],
+            "properties": {
+              "name": { "type": "string" },
+              "domain": { "type": "string", "description": "Brand domain used to resolve its real favicon/logo from assets/favicons/<domain>.png" },
+              "monogram": { "type": "string", "maxLength": 3 },
+              "isClient": { "type": "boolean" },
+              "role": { "type": "string", "description": "e.g. 'You', 'Global OTA', 'Direct Competitor', 'Local Specialist'" },
+              "visibilityPct": { "type": "number", "minimum": 0, "maximum": 100 },
+              "sovPct": { "type": "number", "minimum": 0, "maximum": 100 },
+              "chatgptCount": { "type": "integer", "minimum": 0 },
+              "googleAiCount": { "type": "integer", "minimum": 0 },
+              "listedFirst": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "keywordMatrix": {
+      "type": "object",
+      "required": ["searchEngineLabel", "competitors", "rows", "insights"],
+      "properties": {
+        "searchEngineLabel": { "type": "string", "description": "e.g. 'Google Organic Top 10 · Global English'" },
+        "competitors": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 6,
+          "description": "First element MUST be the client (isClient: true), followed by top 5 organic competitors.",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "shortName", "domain", "isClient"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "shortName": { "type": "string" },
+              "domain": { "type": "string", "description": "Domain for real brand favicon/logo in column header" },
+              "isClient": { "type": "boolean" }
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": ["keyword", "volume", "intent", "ranks"],
+            "properties": {
+              "keyword": { "type": "string" },
+              "volume": { "type": "integer", "minimum": 0 },
+              "intent": { "type": "string", "enum": ["Transactional", "Commercial", "Package", "Local"] },
+              "ranks": {
+                "type": "object",
+                "description": "Map of competitor.id -> rank integer (1..10) or null if outside Top 10.",
+                "additionalProperties": { "type": ["integer", "null"], "minimum": 1, "maximum": 10 }
+              }
+            }
+          }
+        },
+        "insights": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["title", "body"],
+            "properties": {
+              "title": { "type": "string" },
+              "body": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "promptGaps": {
+      "type": "object",
+      "required": ["gaps", "citationSources", "opportunities"],
+      "properties": {
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["query", "chatgptCited", "googleAiCited", "namedInstead", "extraCount", "coveragePct"],
+            "properties": {
+              "query": { "type": "string" },
+              "chatgptCited": { "type": "boolean" },
+              "googleAiCited": { "type": "boolean" },
+              "namedInstead": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "domain"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "domain": { "type": "string" }
+                  }
+                }
+              },
+              "extraCount": { "type": "integer", "minimum": 0 },
+              "coveragePct": { "type": "number", "minimum": 0, "maximum": 100 }
+            }
+          }
+        },
+        "citationSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["domain", "answersCount", "category", "isClient"],
+            "properties": {
+              "domain": { "type": "string" },
+              "answersCount": { "type": "integer", "minimum": 1 },
+              "category": { "type": "string" },
+              "isClient": { "type": "boolean" }
+            }
+          }
+        },
+        "opportunities": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["title", "description"],
+            "properties": {
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "trafficAndTopics": {
+      "type": "object",
+      "required": ["baseline", "marketBenchmark", "topicClusters"],
+      "properties": {
+        "baseline": {
+          "type": "object",
+          "required": ["brandedSharePct", "nonBrandedSharePct", "monthlyTrafficTotal", "monthlyTrafficNonBrand", "totalKeywordsRanked", "keywordsInTop10", "totalAddressableDemand"],
+          "properties": {
+            "brandedSharePct": { "type": "number" },
+            "nonBrandedSharePct": { "type": "number" },
+            "monthlyTrafficTotal": { "type": "integer" },
+            "monthlyTrafficNonBrand": { "type": "integer" },
+            "totalKeywordsRanked": { "type": "integer" },
+            "keywordsInTop10": { "type": "integer" },
+            "totalAddressableDemand": { "type": "integer" }
+          }
+        },
+        "marketBenchmark": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["name", "isClient", "brandedTraffic", "nonBrandedTraffic"],
+            "properties": {
+              "name": { "type": "string" },
+              "domain": { "type": ["string", "null"], "description": "Brand domain for favicon, or null for market benchmark averages" },
+              "isClient": { "type": "boolean" },
+              "isBenchmarkAvg": { "type": "boolean" },
+              "brandedTraffic": { "type": "integer", "minimum": 0 },
+              "nonBrandedTraffic": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "topicClusters": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": ["priority", "topic", "hubPath", "keywordCount", "monthlyVolume", "allocationPct", "conversionFit", "sampleKeywords"],
+            "properties": {
+              "priority": { "type": "string", "enum": ["P1 · Core", "P1 · High AOV", "P2 · Growth", "P3 · Expand"] },
+              "topic": { "type": "string" },
+              "hubPath": { "type": "string" },
+              "keywordCount": { "type": "integer" },
+              "monthlyVolume": { "type": "integer" },
+              "allocationPct": { "type": "number" },
+              "conversionFit": { "type": "string" },
+              "sampleKeywords": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["term", "volume"],
+                  "properties": {
+                    "term": { "type": "string" },
+                    "volume": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "forecast": {
+      "type": "object",
+      "required": ["baselineMonthly", "assumptions", "months", "commercialImpact"],
+      "properties": {
+        "baselineMonthly": { "type": "integer" },
+        "assumptions": {
+          "type": "object",
+          "required": ["addressableVolume", "targetTop10CoveragePct", "blendedCtrPct", "aiCaptureNote", "ctrTiers"],
+          "properties": {
+            "addressableVolume": { "type": "integer" },
+            "targetTop10CoveragePct": { "type": "number" },
+            "blendedCtrPct": { "type": "number" },
+            "aiCaptureNote": { "type": "string" },
+            "ctrTiers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["position", "ctr", "role"],
+                "properties": {
+                  "position": { "type": "string" },
+                  "ctr": { "type": "string" },
+                  "role": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "months": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": ["label", "organic", "aiSearch"],
+            "properties": {
+              "label": { "type": "string" },
+              "organic": { "type": "integer", "minimum": 0 },
+              "aiSearch": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "commercialImpact": {
+          "type": "object",
+          "required": ["enquiryConversionRatePct", "month12Enquiries", "notes"],
+          "properties": {
+            "enquiryConversionRatePct": { "type": "number" },
+            "month12Enquiries": { "type": "integer" },
+            "notes": { "type": "string" }
+          }
+        }
+      }
+    },
+    "technicalAudit": {
+      "type": "object",
+      "required": ["score", "statusLabel", "summary", "issues", "passedChecks"],
+      "properties": {
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "statusLabel": { "type": "string" },
+        "summary": { "type": "string" },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["priority", "title", "impact", "finding", "fix"],
+            "properties": {
+              "priority": { "type": "string", "enum": ["P1", "P2", "P3"] },
+              "title": { "type": "string" },
+              "impact": { "type": "string", "enum": ["SEO + GEO", "GEO", "SEO", "GEO + UX"] },
+              "finding": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        },
+        "passedChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["title", "detail"],
+            "properties": {
+              "title": { "type": "string" },
+              "detail": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "roadmap": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["phase", "timeframe", "title", "deliverables"],
+        "properties": {
+          "phase": { "type": "string" },
+          "timeframe": { "type": "string" },
+          "title": { "type": "string" },
+          "deliverables": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "methodology": {
+      "type": "object",
+      "required": ["text", "dataSourceCredit"],
+      "properties": {
+        "text": { "type": "string" },
+        "dataSourceCredit": { "type": "string" }
+      }
+    },
+    "proposalMeta": {
+      "type": "object",
+      "description": "Optional V2 4-Act Sales Proposal wrapper (executive narrative pillars, 4-chapter map, topic execution pillars, and 4-workstream parallel action timeline).",
+      "properties": {
+        "version": { "type": "string" },
+        "headline": { "type": "string" },
+        "subheadline": { "type": "string" },
+        "pillars": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["act", "subtitle", "headlineStat", "body"],
+            "properties": {
+              "act": { "type": "string" },
+              "subtitle": { "type": "string" },
+              "headlineStat": { "type": "string" },
+              "body": { "type": "string" }
+            }
+          }
+        },
+        "chapters": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["num", "title", "tagline", "pages"],
+            "properties": {
+              "num": { "type": "string" },
+              "title": { "type": "string" },
+              "tagline": { "type": "string" },
+              "pages": { "type": "string" }
+            }
+          }
+        },
+        "topicExecutionPillars": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["step", "title", "body"],
+            "properties": {
+              "step": { "type": "string" },
+              "title": { "type": "string" },
+              "body": { "type": "string" }
+            }
+          }
+        },
+        "workstreamTimeline": {
+          "type": "object",
+          "required": ["phases", "tracks", "milestones"],
+          "properties": {
+            "phases": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["id", "label", "range", "focus"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "label": { "type": "string" },
+                  "range": { "type": "string" },
+                  "focus": { "type": "string" }
+                }
+              }
+            },
+            "tracks": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["name", "tag", "accent", "cells"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "tag": { "type": "string" },
+                  "accent": { "type": "string", "enum": ["primary", "secondary", "ai", "positive"] },
+                  "cells": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "string" } }
+                }
+              }
+            },
+            "milestones": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": ["month", "title", "detail"],
+                "properties": {
+                  "month": { "type": "string" },
+                  "title": { "type": "string" },
+                  "detail": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

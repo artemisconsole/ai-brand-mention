@@ -1,0 +1,173 @@
+/* ==========================================================================
+   Artemis Digital — Proposal Theme Adapter (Soft-Rounded Proposal Style)
+   Matches the Artemis Digital PDF proposal aesthetic:
+   - Archivo font family + official horizontal white logo lockup
+   - Black-to-Artemis-Orange banner gradient (#000000 -> #e1451d)
+   - Uniform soft rounded geometry across every hierarchy level:
+     * Top banner & outer cards: 14px (--p-radius-card / --p-radius-header)
+     * Metric cards, callouts & inner panels: 12px (--p-radius-panel)
+     * Chips, heatmap cells & small tags: 8px (--p-radius-chip)
+     * Pills, circular badges & favicons: 9999px / 50%
+     * Progress & chart bars: 6px (--p-radius-bar)
+   - Delicate hairline borders (#e6e4e2) + subtle soft elevation shadows
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --p-font: var(--font-sans, "Archivo", system-ui, sans-serif);
+  --p-eyebrow-transform: none;
+  --p-eyebrow-tracking: 0.01em;
+  --p-heading-weight: 700;
+  --p-section-weight: 700;
+
+  /* Core surfaces & ink */
+  --p-surface: var(--surface, #ffffff);
+  --p-surface-subtle: #f6f5f4;
+  --p-surface-callout: #f7f6f5;
+  --p-surface-highlight: #fff5f2;
+  --p-ink: var(--ink, #111111);
+  --p-ink-muted: var(--ink-muted, #555555);
+  --p-border: #e6e4e2;
+  --p-border-strong: #e1451d;
+
+  /* Brand accents */
+  --p-primary: var(--brand-orange, #e1451d);
+  --p-primary-text: var(--accent-text, #c63c18); /* 5.2:1 on white */
+  --p-on-primary: #ffffff;
+  --p-secondary: #000000;
+  --p-on-secondary: #ffffff;
+  --p-gradient: linear-gradient(90deg, #000000 0%, #1a0904 22%, #b52d0d 62%, #ec4319 100%);
+
+  /* Header & CTA surfaces (matches reference PDF black-to-orange banner) */
+  --p-header-bg: linear-gradient(90deg, #000000 0%, #1a0904 22%, #b52d0d 62%, #ec4319 100%);
+  --p-header-border-bottom: none;
+  --p-header-ink: #ffffff;
+  --p-header-muted: #ffd8cc;
+  --p-cta-bg: linear-gradient(90deg, #000000 0%, #240c05 32%, #c93714 78%, #e1451d 100%);
+  --p-cta-ink: #ffffff;
+  --p-cta-muted: #f5d8cf;
+  --p-cta-btn-bg: #ffffff;
+  --p-cta-btn-ink: #c63c18;
+
+  /* Geometry — Uniform soft rounded hierarchy (14px cards · 12px panels · 8px chips) */
+  --p-radius-header: 14px;
+  --p-radius-card: 14px;
+  --p-radius-panel: 12px;
+  --p-radius-chip: 8px;
+  --p-radius-pill: 9999px;
+  --p-radius-bar: 6px;
+  --p-card-top-rule: 1px solid #e6e4e2;
+  --p-callout-left-rule: 1px solid #e6e4e2;
+
+  /* Subtle elevation shadows for crisp card depth */
+  --p-shadow-card: 0 1px 3px rgba(17, 17, 17, 0.045), 0 1px 2px rgba(17, 17, 17, 0.025);
+  --p-shadow-panel: 0 1px 2px rgba(17, 17, 17, 0.035);
+
+  /* Heatmap tonal ramp (#1 -> #10) — Orange / Black / Coral / Neutral */
+  --p-heat-1-bg: #e1451d;
+  --p-heat-1-ink: #ffffff;
+  --p-heat-2-bg: #141414;
+  --p-heat-2-ink: #ffffff;
+  --p-heat-3-bg: #f4a48f;
+  --p-heat-3-ink: #111111;
+  --p-heat-4-bg: #f2f1f0;
+  --p-heat-4-ink: #222222;
+  --p-heat-miss-bg: #ffffff;
+  --p-heat-miss-border: #e6e4e2;
+  --p-heat-miss-ink: #999591;
+
+  /* Charts */
+  --p-chart-client: #e1451d;
+  --p-chart-ai: #e1451d;
+  --p-chart-seo: #141414;
+  --p-chart-comp-1: #141414;
+  --p-chart-comp-2: #525252;
+  --p-chart-comp-3: #808080;
+  --p-chart-comp-4: #a8a8a8;
+  --p-chart-comp-5: #cccbc9;
+  --p-chart-others: #e5e4e2;
+  --p-chart-grid: #eceae8;
+
+  /* Semantic audit status tones */
+  --p-crit-bg: #fff4f1;
+  --p-crit-border: #f5c3b5;
+  --p-crit-ink: #b83211;
+  --p-high-bg: #fef7ec;
+  --p-high-border: #f5d6a4;
+  --p-high-ink: #9e5008;
+  --p-med-bg: #f6f5f4;
+  --p-med-border: #dcdad7;
+  --p-med-ink: #4d4d4d;
+  --p-pass-bg: #f1faf4;
+  --p-pass-border: #bce4c9;
+  --p-pass-ink: #166534;
+
+  /* Keyword highlight & Intent semantic pills (all WCAG AA >= 4.5:1) */
+  --p-kw-bg: #faf9f8;
+  --p-kw-border: #e6e4e2;
+  --p-kw-accent: #e1451d;
+  --p-intent-trans-bg: #eaf8ef;
+  --p-intent-trans-border: #9ad8b0;
+  --p-intent-trans-ink: #146936;
+  --p-intent-pkg-bg: #fff1ec;
+  --p-intent-pkg-border: #f2b49f;
+  --p-intent-pkg-ink: #b83211;
+  --p-intent-comm-bg: #edf4ff;
+  --p-intent-comm-border: #adcdfa;
+  --p-intent-comm-ink: #1552a3;
+  --p-intent-local-bg: #fef6e4;
+  --p-intent-local-border: #f0cc78;
+  --p-intent-local-ink: #915206;
+}
+
+/* Soft, uniform Artemis PDF styling — matching reference PDF */
+.brand-artemis .hero-kicker {
+  color: var(--p-primary-text);
+  font-weight: 600;
+}
+
+.brand-artemis .card {
+  border: 1px solid var(--p-border);
+  box-shadow: var(--p-shadow-card);
+}
+
+.brand-artemis .kpi-card,
+.brand-artemis .baseline-tile,
+.brand-artemis .audit-item,
+.brand-artemis .roadmap-card {
+  border: 1px solid var(--p-border);
+  box-shadow: var(--p-shadow-panel);
+}
+
+.brand-artemis .callout-box,
+.brand-artemis .opp-footer-strip,
+.brand-artemis .formula-box {
+  border: 1px solid var(--p-border);
+  border-left: 1px solid var(--p-border);
+}
+
+.brand-artemis .roadmap-card {
+  border-top: 1px solid var(--p-border);
+}
+
+.brand-artemis .section-tag {
+  background: #fff1ec;
+  color: var(--p-primary-text);
+  border: 1px solid #f4c6b7;
+}
+
+.brand-artemis .opp-num {
+  background: #e1451d;
+  color: #ffffff;
+  border-radius: 9999px;
+}
+
+.brand-artemis .you-badge {
+  background: #f2f1f0;
+  color: #4d4d4d;
+  font-weight: 600;
+}
+
+.brand-artemis .brand-banner__art {
+  opacity: 0.14;
+}

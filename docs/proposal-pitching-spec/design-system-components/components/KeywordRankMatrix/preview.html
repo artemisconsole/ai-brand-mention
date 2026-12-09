@@ -1,0 +1,43 @@
+<!-- @dsCard height=320 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KeywordRankMatrix Preview</title>
+<style>
+  body { margin: 0; padding: 16px; background: var(--surface, #ffffff); color: var(--ink, #111111); font-family: var(--font-sans, "Poppins", system-ui, sans-serif); font-size: 11px; }
+  .card { border: 1px solid var(--border, #e3e0f5); border-radius: var(--radius-lg, 20px); padding: 14px 16px; }
+  table { width: 100%; border-collapse: separate; border-spacing: 5px; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-flex; align-items: center; justify-content: center; padding: 3px 10px; border-radius: 8px; font-size: 10px; font-weight: 700; }
+  .pill-you { background: var(--brand, #2e18cb); color: #fff; }
+  .pill-comp { border: 1.5px dashed var(--brand, #2e18cb); color: var(--brand, #2e18cb); }
+  .cell { height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 10.5px; }
+  .t1 { background: #2e18cb; color: #fff; }
+  .t2 { background: #6a54e8; color: #fff; }
+  .t3 { background: #b9aef6; color: #111; }
+  .t4 { background: #ece9fc; color: #2e18cb; }
+  .miss { background: #fff; border: 1px solid #e3e0f5; color: #9c99b0; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="card">
+  <table>
+    <thead>
+      <tr>
+        <th style="text-align:left">Buyer Keyword</th>
+        <th style="text-align:right">Vol/mo</th>
+        <th><span class="pill pill-you">You</span></th>
+        <th><span class="pill pill-comp">#1</span></th>
+        <th><span class="pill pill-comp">#2</span></th>
+        <th><span class="pill pill-comp">#3</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>batur hike</strong></td><td style="text-align:right"><strong>880</strong></td><td><div class="cell t4">#8</div></td><td><div class="cell t2">#3</div></td><td><div class="cell t2">#2</div></td><td><div class="cell miss">–</div></td></tr>
+      <tr><td><strong>raja ampat tour</strong></td><td style="text-align:right"><strong>720</strong></td><td><div class="cell miss">–</div></td><td><div class="cell t3">#4</div></td><td><div class="cell t2">#3</div></td><td><div class="cell t1">#1</div></td></tr>
+      <tr><td><strong>java tours</strong></td><td style="text-align:right"><strong>590</strong></td><td><div class="cell miss">–</div></td><td><div class="cell t2">#2</div></td><td><div class="cell t3">#4</div></td><td><div class="cell t1">#1</div></td></tr>
+    </tbody>
+  </table>
+</div>
+</body>
+</html>

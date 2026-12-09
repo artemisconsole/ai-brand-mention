@@ -1,0 +1,43 @@
+<!-- @dsCard height=360 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CompetitorRanking Preview</title>
+<style>
+  body { margin: 0; padding: 16px; background: var(--surface, #ffffff); color: var(--ink, #111111); font-family: var(--font-sans, "Poppins", system-ui, sans-serif); font-size: 11px; }
+  .card { border: 1px solid var(--border, #e3e0f5); border-radius: var(--radius-lg, 20px); padding: 14px 16px; background: var(--surface, #fff); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+  .title { margin: 0; font-size: 13px; font-weight: 700; }
+  .sub { margin: 2px 0 0; font-size: 10px; color: var(--ink-muted, #5a5870); }
+  .badge { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--brand, #2e18cb); color: var(--brand, #2e18cb); font-size: 9px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-size: 9px; color: var(--ink-muted, #5a5870); padding: 6px 8px; border-bottom: 1.5px solid var(--border, #e3e0f5); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--border, #e3e0f5); }
+  tr.you { background: var(--surface-tint, #f4f2fd); font-weight: 600; }
+  .meter { display: flex; align-items: center; gap: 8px; }
+  .track { flex: 1; height: 8px; background: var(--surface-tint, #f4f2fd); border-radius: 4px; overflow: hidden; }
+  .fill { height: 100%; background: var(--ink, #111111); }
+  tr.you .fill { background: var(--brand, #2e18cb); }
+  .chip { display: inline-block; padding: 2px 6px; border-radius: 6px; background: var(--surface-tint, #f4f2fd); font-size: 9px; font-weight: 600; white-space: nowrap; }
+  .strip { margin-top: 10px; padding: 9px 12px; background: var(--surface-tint, #f4f2fd); border-left: 3px solid var(--brand, #2e18cb); border-radius: 10px; font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div><h3 class="title">Competitor ranking in AI Search</h3><p class="sub">Visibility, ChatGPT vs Google AI mentions, SOV and first-listed authority.</p></div>
+    <span class="badge">You rank #6 of 8</span>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>Brand</th><th style="width:150px">AI Visibility</th><th>ChatGPT · Google AI</th><th style="text-align:right">SOV</th><th style="text-align:right">Listed 1st</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><strong>Intrepid Travel</strong></td><td><div class="meter"><div class="track"><div class="fill" style="width:75%"></div></div><span>75.0%</span></div></td><td><span class="chip">GPT 8/10</span> <span class="chip">GAI 7/10</span></td><td style="text-align:right">20.3%</td><td style="text-align:right"><strong>7×</strong></td></tr>
+      <tr><td>2</td><td><strong>G Adventures</strong></td><td><div class="meter"><div class="track"><div class="fill" style="width:65%"></div></div><span>65.0%</span></div></td><td><span class="chip">GPT 7/10</span> <span class="chip">GAI 6/10</span></td><td style="text-align:right">17.6%</td><td style="text-align:right"><strong>5×</strong></td></tr>
+      <tr class="you"><td>6</td><td>Trek Indonesia</td><td><div class="meter"><div class="track"><div class="fill" style="width:20%"></div></div><span>20.0%</span></div></td><td><span class="chip">GPT 1/10</span> <span class="chip">GAI 3/10</span></td><td style="text-align:right">5.4%</td><td style="text-align:right">–</td></tr>
+    </tbody>
+  </table>
+  <div class="strip"><strong>AI mention opportunity:</strong> Moving into the Top 3 (50%+ visibility) places your brand inside 10+ high-intent AI conversations per 20 prompts.</div>
+</div>
+</body>
+</html>
