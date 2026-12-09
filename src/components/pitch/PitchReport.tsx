@@ -555,7 +555,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
               <header className={`pr-ink flex items-center justify-between gap-4 px-8 py-4`} style={{ background: theme.band, color: theme.onBand }}>
                 <AgencyLogo theme={theme} />
                 <span className="text-right text-xs leading-snug opacity-90">
-                  AI visibility snapshot
+                  {layout === "v2" ? "SEO & GEO Growth Proposal" : "AI visibility snapshot"}
                   <br />
                   {date}
                 </span>
