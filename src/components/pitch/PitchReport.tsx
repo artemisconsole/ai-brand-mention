@@ -5,16 +5,17 @@
 // themselves the first time they scroll into view. It prints to A4 (the "Download PDF" button opens the browser's
 // Save as PDF), where every chart is shown complete.
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { PitchDetail, TechAudit, KeywordRankings } from "@/lib/pitch/types";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
+import type { PitchDetail, KeywordRankings } from "@/lib/pitch/types";
 import type { BrandScore, Gap } from "@/lib/pitch/metrics";
 import { ENGINE_LABEL, type Engine } from "@/lib/pitch/shared";
 import { THEMES, type PitchTheme } from "@/lib/pitch/themes";
 import { pct, summarySentences } from "@/lib/pitch/summary";
 import { figtree } from "./figtree";
 import { ProposalCoverPage, ProposalThankYouPage } from "./ProposalPages";
+import { Bar, BrandMark, Card, EngineMark, niceMax, v } from "./primitives";
+import { KeywordMatrixSection, TrafficTopicsSection, TrafficForecastSection, TechnicalAuditSection } from "./sections";
 
-const v = (name: string) => `var(--pr-${name})`;
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 function colourMap(brands: BrandScore[], theme: PitchTheme): Map<string, string> {
@@ -22,118 +23,6 @@ function colourMap(brands: BrandScore[], theme: PitchTheme): Map<string, string>
   let i = 0;
   for (const b of brands) m.set(b.name, b.isTarget ? theme.you : (theme.series[i++] ?? theme.other));
   return m;
-}
-
-/** Dark text on light fills (lavender, yellow, iron), white on dark ones. */
-function textOn(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111111" : "#FFFFFF";
-}
-
-function initials(name: string) {
-  return name
-    .replace(/^the\s+/i, "")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-/** A site's favicon (Google's favicon service), or the brand's initials when it has no website or no real icon. */
-function BrandMark({ name, domain, favicon, colour, size = 20 }: { name: string; domain: string | null; favicon?: string | null; colour: string; size?: number }) {
-  // Two independent failure states so a broken site-favicon falls through to the Google service, then to initials.
-  const [faviconFailed, setFaviconFailed] = useState(false);
-  const [domainFailed, setDomainFailed] = useState(false);
-  const box: CSSProperties = { width: size, height: size, minWidth: size };
-  // Preferred when set: the brand's own favicon from its website. Render as-is (any size), fall through on error.
-  if (favicon && !faviconFailed) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={favicon} alt="" title={name} style={box} className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]" onError={() => setFaviconFailed(true)} />
-    );
-  }
-  // Google's favicon service for the resolved domain (the proven path; its 16px default globe means "no icon").
-  if (domain && !domainFailed) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
-        alt=""
-        title={name}
-        style={box}
-        className="rounded-full border border-[var(--pr-line)] bg-white object-contain p-[2px]"
-        onError={() => setDomainFailed(true)}
-        onLoad={(e) => e.currentTarget.naturalWidth <= 16 && setDomainFailed(true)}
-      />
-    );
-  }
-  return (
-    <span title={name} style={{ ...box, background: colour, color: textOn(colour), fontSize: size * 0.42 }} className="pr-ink inline-flex items-center justify-center rounded-full font-semibold" aria-hidden>
-      {initials(name)}
-    </span>
-  );
-}
-
-const ENGINE_ICON: Record<Engine, string> = { chatgpt: "/icons/providers/chatgpt.png", google_ai: "/icons/providers/google.svg" };
-
-/** An engine's icon: full colour, or black and white (faded) where the engine didn't name the prospect. */
-function EngineMark({ engine, size = 14, off = false }: { engine: Engine; size?: number; off?: boolean }) {
-  const style: CSSProperties = { width: size, height: size, minWidth: size, ...(off ? { filter: "grayscale(1)", opacity: 0.45 } : {}) };
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={ENGINE_ICON[engine]} alt="" width={size} height={size} style={style} className="pr-ink object-contain" />;
-}
-
-/** True once the element has scrolled into view (charts then draw themselves), or when the page is printed. */
-function useInView<T extends Element>(): [React.RefObject<T | null>, boolean] {
-  const ref = useRef<T>(null);
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setInView(true);
-          io.disconnect();
-        }
-      },
-      { threshold: 0.25 },
-    );
-    io.observe(el);
-    // Printing shows everything complete, whatever has been scrolled to.
-    const all = () => setInView(true);
-    window.addEventListener("beforeprint", all);
-    return () => {
-      io.disconnect();
-      window.removeEventListener("beforeprint", all);
-    };
-  }, []);
-  return [ref, inView];
-}
-
-function Card({ title, note, children, className = "", actions }: { title: string; note?: string; children: ReactNode; className?: string; actions?: ReactNode }) {
-  const [ref, inView] = useInView<HTMLElement>();
-  return (
-    <section ref={ref} className={`pr-card rounded-2xl border border-[var(--pr-line)] bg-[var(--pr-paper)] p-5 ${inView ? "pr-in" : ""} ${className}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="text-[15px] font-semibold">{title}</h3>
-        {actions}
-      </div>
-      {note && <p className="mt-0.5 text-xs text-[var(--pr-muted)]">{note}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
-
-/** A bar that grows from the left when its card comes into view; `i` staggers bars one after another. */
-function Bar({ width, colour, i = 0, className = "" }: { width: string; colour: string; i?: number; className?: string }) {
-  return <span className={`pr-ink pr-grow absolute inset-y-0 left-0 ${className}`} style={{ width, background: colour, "--pr-delay": `${i * 90}ms` } as CSSProperties} />;
-}
-
-function niceMax(x: number) {
-  const steps = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1];
-  return steps.find((s) => s >= x * 1.08) ?? 1;
 }
 
 function VisibilityBars({ rows, colours }: { rows: BrandScore[]; colours: Map<string, string> }) {
@@ -351,13 +240,6 @@ function AgencyLogo({ theme }: { theme: PitchTheme }) {
   return <img src="/brand/heads-on-pillows-wordmark-white.png" alt="Heads On Pillows" width={102} height={44} style={{ height: 44, width: "auto" }} />;
 }
 
-const AUDIT_STATUS: Record<TechAudit["checks"][number]["status"], { dot: string; label: string }> = {
-  good: { dot: "var(--pr-you)", label: "Good" },
-  warn: { dot: "#E0A800", label: "Needs work" },
-  bad: { dot: "var(--status-critical, #D64545)", label: "Missing" },
-  info: { dot: "var(--pr-muted)", label: "Note" },
-};
-
 /** Google organic (SEO) keyword ranking leaderboard, alongside the GEO visibility. */
 function KeywordRankingsSection({ rankings, colours, theme }: { rankings: KeywordRankings; colours: Map<string, string>; theme: PitchTheme }) {
   const n = rankings.keywords.length;
@@ -409,46 +291,6 @@ function KeywordRankingsSection({ rankings, colours, theme }: { rankings: Keywor
         </table>
       </Card>
     </>
-  );
-}
-
-/** The Claude-written technical SEO/GEO audit, at the end of the report. */
-function TechAuditSection({ audit, theme }: { audit: TechAudit; theme: PitchTheme }) {
-  return (
-    <Card title="How ready the site is for search and AI" note={`${audit.url.replace(/^https?:\/\//, "").replace(/\/$/, "")} — technical SEO and GEO readiness, audited by Claude.`}>
-      <div className="flex flex-wrap items-start gap-5">
-        {audit.score != null ? (
-          <div className="flex flex-col items-center">
-            <span className="text-[34px] font-bold leading-none tabular-nums" style={{ color: theme.you }}>
-              {audit.score}
-            </span>
-            <span className="text-[11px] text-[var(--pr-muted)]">of 100</span>
-          </div>
-        ) : null}
-        {audit.summary ? <p className="min-w-[200px] flex-1 text-[14px] leading-relaxed">{audit.summary}</p> : null}
-      </div>
-      <ul className="mt-4 flex flex-col gap-3 border-t border-[var(--pr-line)] pt-4">
-        {audit.checks.map((c, i) => {
-          const s = AUDIT_STATUS[c.status];
-          return (
-            <li key={i} className="pr-keep flex gap-3 text-[13px]">
-              <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.dot }} aria-hidden title={s.label} />
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  {c.label} <span className="font-normal text-[var(--pr-muted)]">· {s.label}</span>
-                </p>
-                <p className="text-[var(--pr-muted)]">{c.finding}</p>
-                {c.recommendation ? (
-                  <p className="mt-0.5" style={{ color: theme.you }}>
-                    → {c.recommendation}
-                  </p>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
   );
 }
 
@@ -648,6 +490,8 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                   <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} />
                 ) : null}
 
+                {pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null}
+
                 {(m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0) && (
                   <>
                     <h2 className="text-lg font-semibold">Prompt and model gaps</h2>
@@ -685,12 +529,11 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
                   )}
                 </div>
 
-                {pitch.techAudit && pitch.techAudit.checks.length > 0 ? (
-                  <>
-                    <h2 className="text-lg font-semibold">Technical website audit</h2>
-                    <TechAuditSection audit={pitch.techAudit} theme={theme} />
-                  </>
-                ) : null}
+                {pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null}
+
+                {pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null}
+
+                {pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null}
 
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>

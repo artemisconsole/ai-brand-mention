@@ -69,8 +69,7 @@ export const THEMES: Record<Agency, PitchTheme> = {
     coverBg: "linear-gradient(140deg, #010101 0%, #A32300 52%, #FF3600 100%)",
     onCover: "#FDFDFD",
     coverAccent: "#FF3600",
-    // Website is the public agency domain; phone and email are left to the team to confirm (empty rows are omitted).
-    contact: { phone: "", website: "artemisdigital.com", email: "" },
+    contact: { phone: "+61 0427 021 092", website: "artemisdigital.com", email: "samuel@artemisdigital.com" },
   },
   hop: {
     agency: "hop",
