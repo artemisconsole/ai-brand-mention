@@ -25,7 +25,16 @@ export default function ReportPage() {
     // Nested function so the one-shot localStorage read isn't a synchronous setState in the effect body.
     function loadReport() {
       try {
-        const k = new URLSearchParams(window.location.search).get("k");
+        const params = new URLSearchParams(window.location.search);
+        // Self-contained demo (?demo=trek): load a baked-in sample run, no localStorage/pipeline needed.
+        if (params.get("demo")) {
+          import("@/lib/pitch/demoData").then((m) => {
+            setInput(m.TREK_DEMO);
+            setLoaded(true);
+          });
+          return;
+        }
+        const k = params.get("k");
         const raw = k ? localStorage.getItem(`abm.report.${k}`) : null;
         if (raw) setInput(JSON.parse(raw) as PitchInput);
       } catch {
