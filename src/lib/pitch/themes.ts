@@ -28,6 +28,20 @@ export interface PitchTheme {
   band: string;
   /** Text on the header band. */
   onBand: string;
+  /** The agency's name as it signs the proposal (title case). */
+  fullName: string;
+  /** The agency's one-line tagline, shown on the cover and thank-you pages. */
+  tagline: string;
+  /** The scope line printed on the cover ("Organic Search (SEO) & AI Search (GEO)"). */
+  scopeLabel: string;
+  /** Full-bleed brand background for the cover and thank-you pages. */
+  coverBg: string;
+  /** Text colour on the full-bleed brand pages. */
+  onCover: string;
+  /** Accent used for the client-name underline and highlights on the cover. */
+  coverAccent: string;
+  /** Agency contact details on the thank-you page. Empty fields are omitted. */
+  contact: { phone: string; website: string; email: string };
 }
 
 export const THEMES: Record<Agency, PitchTheme> = {
@@ -49,6 +63,14 @@ export const THEMES: Record<Agency, PitchTheme> = {
     // white wordmark and date read on both ends.
     band: "linear-gradient(60deg, #010101 0%, #A32300 38%, #FF3600 78%)",
     onBand: "#FDFDFD",
+    fullName: "Artemis Digital",
+    tagline: "Dedicated & Tailored digital marketing",
+    scopeLabel: "Organic Search (SEO) & AI Search (GEO)",
+    coverBg: "linear-gradient(140deg, #010101 0%, #A32300 52%, #FF3600 100%)",
+    onCover: "#FDFDFD",
+    coverAccent: "#FF3600",
+    // Website is the public agency domain; phone and email are left to the team to confirm (empty rows are omitted).
+    contact: { phone: "", website: "artemisdigital.com", email: "" },
   },
   hop: {
     agency: "hop",
@@ -66,5 +88,12 @@ export const THEMES: Record<Agency, PitchTheme> = {
     googleAi: "#BEB8EB",
     band: "#2E17CA",
     onBand: "#FFFFFF",
+    fullName: "Heads On Pillows",
+    tagline: "We're here to increase direct bookings.",
+    scopeLabel: "Organic Search (SEO) & AI Search (GEO)",
+    coverBg: "linear-gradient(140deg, #2E18CB 0%, #5B3BE0 46%, #8411EB 100%)",
+    onCover: "#FFFFFF",
+    coverAccent: "#F4CF32",
+    contact: { phone: "+61 427 021 092", website: "headsonpillows.com", email: "samuel@headsonpillows.com" },
   },
 };

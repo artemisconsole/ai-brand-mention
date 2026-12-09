@@ -12,6 +12,7 @@ import { ENGINE_LABEL, type Engine } from "@/lib/pitch/shared";
 import { THEMES, type PitchTheme } from "@/lib/pitch/themes";
 import { pct, summarySentences } from "@/lib/pitch/summary";
 import { figtree } from "./figtree";
+import { ProposalCoverPage, ProposalThankYouPage } from "./ProposalPages";
 
 const v = (name: string) => `var(--pr-${name})`;
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -459,6 +460,9 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
   const colours = colourMap(m.brands, theme);
   const date = dateOf(report.finishedAt);
   const countries = (pitch.profile.countries ?? [pitch.profile.market.location]).join(", ");
+  const coverSubheadline =
+    pitch.proposalPlan?.subheadline ||
+    `A plan to grow ${pitch.brandName}'s visibility across organic search (SEO) and AI search (GEO), and turn that demand into enquiries.`;
   const top = m.brands.slice(0, 6);
   const chartRows = top.some((b) => b.isTarget) ? top : [...top.slice(0, 5), m.target];
   const engineRows = (chartRows.length > 5 ? [...chartRows.filter((b) => !b.isTarget).slice(0, 4), m.target] : chartRows).sort((a, b) => b.mentions - a.mentions);
@@ -513,9 +517,25 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
           .pr-root h2 { break-after: avoid; }
           .pr-grow { transform: none !important; transition: none !important; }
           .pr-sweep { stroke-dashoffset: 0 !important; transition: none !important; }
+          /* Full-bleed brand pages: cancel the root's 10mm side padding, fill the A4 page, no card chrome. */
+          .pr-page { margin: 0 -10mm !important; max-width: none !important; border-radius: 0 !important; aspect-ratio: auto !important;
+                     height: 296mm; box-sizing: border-box; padding: 22mm 20mm !important; overflow: hidden;
+                     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .pr-cover { break-after: page; }
+          .pr-thankyou { break-before: page; }
         }
       `}</style>
       {actions && <div className="pr-noprint mx-auto flex max-w-[880px] flex-wrap items-center justify-end gap-2 px-4 pt-4">{actions}</div>}
+      <ProposalCoverPage
+        theme={theme}
+        logo={<AgencyLogo theme={theme} />}
+        clientName={pitch.brandName}
+        clientDomain={pitch.domain}
+        market={countries}
+        industry={pitch.profile.category}
+        subheadline={coverSubheadline}
+        date={date}
+      />
       <table className="pr-frame">
         <thead aria-hidden>
           <tr>
@@ -696,6 +716,7 @@ export function PitchReport({ pitch, actions }: { pitch: PitchDetail; actions?: 
           </tr>
         </tbody>
       </table>
+      <ProposalThankYouPage theme={theme} logo={<AgencyLogo theme={theme} />} />
     </div>
   );
 }
