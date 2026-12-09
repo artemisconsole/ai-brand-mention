@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { PitchReport, type ReportLayout } from "@/components/pitch/PitchReport";
+import { ProposalV2View } from "@/components/pitch/proposal/ProposalV2View";
+import { proposalFromPitchDetail } from "@/lib/pitch/proposal/fromPitchDetail";
+import { TREK_PROPOSAL_DATA, TREK_PROPOSAL_V2 } from "@/lib/pitch/proposal/trekReference";
 import { PrintButton } from "@/components/pitch/PrintButton";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import { AGENCIES, type Agency } from "@/lib/pitch/shared";
@@ -18,6 +21,7 @@ const AGENCY_LABEL: Record<Agency, string> = { hop: "Heads On Pillows", artemis:
 export default function ReportPage() {
   const [input, setInput] = useState<PitchInput | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [isDemo, setIsDemo] = useState(false);
   const [agency, setAgency] = useState<Agency>("hop");
   const [layout, setLayout] = useState<ReportLayout>("v2");
 
@@ -28,6 +32,7 @@ export default function ReportPage() {
         const params = new URLSearchParams(window.location.search);
         // Self-contained demo (?demo=trek): load a baked-in sample run, no localStorage/pipeline needed.
         if (params.get("demo")) {
+          setIsDemo(true);
           import("@/lib/pitch/demoData").then((m) => {
             setInput(m.TREK_DEMO);
             setLoaded(true);
@@ -54,62 +59,87 @@ export default function ReportPage() {
   const btnBase =
     "rounded-lg border border-black/15 bg-white px-3 py-1.5 text-sm font-medium text-black hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40";
 
+  // Shared toolbar (layout + branding toggles, download, close). Rendered above whichever layout is active.
+  const toolbar = (
+    <>
+      <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report layout">
+        {(
+          [
+            ["v2", "Proposal · 4-Act"],
+            ["v1", "Classic snapshot"],
+          ] as Array<[ReportLayout, string]>
+        ).map(([id, lbl]) => {
+          const on = layout === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setLayout(id)}
+              className="rounded-md px-2.5 py-1 font-medium transition-colors"
+              style={on ? { background: "#111", color: "#fff" } : { color: "#444" }}
+            >
+              {lbl}
+            </button>
+          );
+        })}
+      </div>
+      <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report branding">
+        {AGENCIES.map((a) => {
+          const on = agency === a;
+          return (
+            <button
+              key={a}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setAgency(a)}
+              className="rounded-md px-2.5 py-1 font-medium transition-colors"
+              style={on ? { background: THEMES[a].you, color: THEMES[a].onYou } : { color: "#444" }}
+            >
+              {AGENCY_LABEL[a]}
+            </button>
+          );
+        })}
+      </div>
+      <PrintButton className={btnBase} />
+      <button type="button" onClick={() => window.close()} className={btnBase}>
+        Close tab
+      </button>
+    </>
+  );
+
+  // V2 4-Act proposal: the faithful port of the reference generator. The demo feeds the reference
+  // dataset directly (1:1 with the reference PDFs); real runs are adapted from the computed PitchDetail.
+  const proposalBundle =
+    layout === "v2" && pitch
+      ? isDemo
+        ? { data: TREK_PROPOSAL_DATA, v2: TREK_PROPOSAL_V2 }
+        : proposalFromPitchDetail(pitch)
+      : null;
+
+  if (pitch && layout === "v2") {
+    if (proposalBundle) {
+      return <ProposalV2View agency={agency} data={proposalBundle.data} v2={proposalBundle.v2} actions={toolbar} />;
+    }
+    // V2 needs the full proposal dataset (forecast, traffic/topics, keyword matrix, technical audit).
+    return (
+      <div className="min-h-screen" style={{ background: "#F6F6F6", colorScheme: "light" }}>
+        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-4">{toolbar}</div>
+        <div className="mx-auto max-w-[680px] p-10 text-sm text-black">
+          This run doesn&rsquo;t yet have the full proposal dataset (forecast, traffic &amp; topics, keyword matrix and technical
+          audit) the 4-Act proposal needs. Switch to <strong>Classic snapshot</strong> above, or re-run with the proposal
+          sections enabled.
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen" style={{ background: "#F6F6F6", colorScheme: "light" }}>
       {pitch ? (
-        <PitchReport
-          pitch={pitch}
-          layout={layout}
-          actions={
-            <>
-              <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report layout">
-                {(
-                  [
-                    ["v2", "Proposal · 4-Act"],
-                    ["v1", "Classic snapshot"],
-                  ] as Array<[ReportLayout, string]>
-                ).map(([id, lbl]) => {
-                  const on = layout === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => setLayout(id)}
-                      className="rounded-md px-2.5 py-1 font-medium transition-colors"
-                      style={on ? { background: "#111", color: "#fff" } : { color: "#444" }}
-                    >
-                      {lbl}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report branding">
-                {AGENCIES.map((a) => {
-                  const on = agency === a;
-                  return (
-                    <button
-                      key={a}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => setAgency(a)}
-                      className="rounded-md px-2.5 py-1 font-medium transition-colors"
-                      style={on ? { background: THEMES[a].you, color: THEMES[a].onYou } : { color: "#444" }}
-                    >
-                      {AGENCY_LABEL[a]}
-                    </button>
-                  );
-                })}
-              </div>
-              <PrintButton className={btnBase} />
-              <button type="button" onClick={() => window.close()} className={btnBase}>
-                Close tab
-              </button>
-            </>
-          }
-        />
+        <PitchReport pitch={pitch} layout={layout} actions={toolbar} />
       ) : (
         <div className="mx-auto max-w-[680px] p-10 text-sm text-black">
           {!loaded ? (
