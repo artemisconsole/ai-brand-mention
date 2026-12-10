@@ -5,6 +5,7 @@ import { Panel } from "@/components/tracking/ui";
 import { ReportLauncher } from "./ReportLauncher";
 import type { PitchProject } from "@/lib/pitch/projects";
 import type { RunRecord } from "@/lib/pitch/runs";
+import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
 import { SUBJECT_TYPES, SUBJECT_TYPE_LABEL, type SubjectType } from "@/lib/types";
 
 const inputStyle: React.CSSProperties = { background: "var(--surface-1)", color: "var(--text-primary)", borderColor: "var(--border-hairline)" };
@@ -48,10 +49,11 @@ interface Draft {
   competitors: string;
   locations: string;
   keywords: string;
+  keywordMatrixTsv: string;
   prompts: PromptRow[];
   promptCount: number;
 }
-const emptyDraft: Draft = { url: "", brandName: "", subjectType: "brand", category: "", competitors: "", locations: "", keywords: "", prompts: [], promptCount: 10 };
+const emptyDraft: Draft = { url: "", brandName: "", subjectType: "brand", category: "", competitors: "", locations: "", keywords: "", keywordMatrixTsv: "", prompts: [], promptCount: 10 };
 
 function toDraft(p: PitchProject): Draft {
   return {
@@ -63,6 +65,7 @@ function toDraft(p: PitchProject): Draft {
     competitors: p.competitors.join(", "),
     locations: p.locations.join(", "),
     keywords: (p.keywords ?? []).join("\n"),
+    keywordMatrixTsv: p.keywordMatrixTsv ?? "",
     prompts: p.prompts.map((t) => ({ id: rowId(), text: t })),
     promptCount: p.prompts.length ? Math.min(30, Math.max(5, p.prompts.length)) : 10,
   };
@@ -186,6 +189,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
         competitors: splitComma(draft.competitors),
         locations: splitComma(draft.locations),
         keywords: splitLines(draft.keywords),
+        keywordMatrixTsv: draft.keywordMatrixTsv.trim(),
         prompts: draft.prompts.map((p) => p.text.trim()).filter(Boolean),
       };
       const r = await fetch("/api/pitch/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -307,6 +311,30 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
             <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
               Service / conversion keywords <span style={{ color: "var(--text-muted)" }}>(one per line, up to 10 — Google SEO ranking is checked for these)</span>
               <textarea value={draft.keywords} onChange={(e) => set({ keywords: e.target.value })} rows={4} placeholder={"luxury halong bay cruise booking\nbest overnight cruise halong bay\nhalong bay cruise price"} className={`${field} font-mono`} style={inputStyle} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
+              Semrush keyword matrix <span style={{ color: "var(--text-muted)" }}>(paste an Organic Positions export — powers the buyer keyword matrix in the proposal report)</span>
+              <textarea
+                value={draft.keywordMatrixTsv}
+                onChange={(e) => set({ keywordMatrixTsv: e.target.value })}
+                rows={5}
+                spellCheck={false}
+                placeholder={"Keyword\tVolume\tIntent\tyourdomain.com\tcompetitor.com\nkomodo tour\t2900\tTransactional\t8\t2"}
+                className={`${field} font-mono`}
+                style={inputStyle}
+              />
+              {(() => {
+                const t = draft.keywordMatrixTsv.trim();
+                if (!t) return <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Tab-separated: a header row with Keyword, Volume and Intent columns, then one column per domain with its Google position. Stored on the project and reused for every run &amp; report.</span>;
+                const res = parseKeywordMatrixTsv(t, { targetDomain: domainOf(draft.url) });
+                return (
+                  <span style={{ color: res.matrix ? "var(--text-secondary)" : "var(--status-critical, #D64545)", fontWeight: 400 }}>
+                    {res.matrix
+                      ? `✓ ${res.matrix.rows.length} keyword${res.matrix.rows.length === 1 ? "" : "s"} × ${res.matrix.competitors.length} sites parsed${res.warnings.length ? ` · ${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}` : ""}.`
+                      : res.errors[0] ?? "Could not read the paste."}
+                  </span>
+                );
+              })()}
             </label>
           </div>
 

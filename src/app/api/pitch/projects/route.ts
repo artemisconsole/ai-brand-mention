@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
     locations: strArr(b.locations, 20, 120),
     prompts: strArr(b.prompts, 100, 300),
     keywords: strArr(b.keywords, 10, 160),
+    keywordMatrixTsv: str(b.keywordMatrixTsv, 100000) || undefined,
     createdAt,
     updatedAt: now,
   };

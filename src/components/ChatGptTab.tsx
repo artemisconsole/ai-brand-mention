@@ -374,6 +374,7 @@ export function ChatGptTab() {
     let techAudit: TechAudit | null = null;
     let keywordRankings: KeywordRankings | null = null;
     let trafficAndTopics: TrafficAndTopics | null = null;
+    let keywordMatrix: KeywordMatrix | null = null;
     // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL.
     const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
     if (cap.summary && cap.leaderboard) {
@@ -415,8 +416,16 @@ export function ChatGptTab() {
       if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
       // Keep a real audit (not the no-key mock) with at least one check.
       if (auditRes?.audit && !auditRes.audit.mock && (auditRes.audit.checks?.length ?? 0) > 0) techAudit = auditRes.audit as TechAudit;
-      // Show favicons/copy/audit in the live report at once — don't wait on the slower keyword-rankings below.
-      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit }));
+      // Seed the buyer keyword matrix from the project's stored Semrush export, so the proposal report
+      // shows real SERP positions. Uses the resolved brand domains to label the client's own column.
+      if (projectForSave?.keywordMatrixTsv?.trim()) {
+        const domainNames = Object.fromEntries(Object.entries(brandDomains).map(([name, d]) => [d, name]));
+        const tdom = (projectForSave.url || auditUrl || "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase();
+        const parsed = parseKeywordMatrixTsv(projectForSave.keywordMatrixTsv, { targetDomain: tdom || null, domainNames, searchEngineLabel: "Google Organic Top 10 · English" });
+        if (parsed.matrix) keywordMatrix = parsed.matrix;
+      }
+      // Show favicons/copy/audit/matrix in the live report at once — don't wait on the slower keyword-rankings below.
+      setState((s) => ({ ...s, brandDomains, brandFavicons, copy, techAudit, keywordMatrix: keywordMatrix ?? s.keywordMatrix }));
 
       // SEO/SERP keyword rankings (project runs with keywords): uses the tracked site + the resolved competitor
       // domains. Needs the brand domains resolved above, so it runs after that batch.
@@ -486,6 +495,7 @@ export function ChatGptTab() {
         techAudit: techAudit ?? undefined,
         keywordRankings: keywordRankings ?? undefined,
         trafficAndTopics: trafficAndTopics ?? undefined,
+        keywordMatrix: keywordMatrix ?? undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),

@@ -22,6 +22,11 @@ export interface PitchProject {
   prompts: string[];
   /** Service / conversion keywords to check Google (SEO/SERP) ranking for, alongside the GEO run. */
   keywords?: string[];
+  /**
+   * Raw Semrush "Organic Positions" export (tab-separated) pasted for this project. Parsed into the buyer
+   * keyword ranking matrix for every run/report, so the proposal shows real SERP positions instead of an estimate.
+   */
+  keywordMatrixTsv?: string;
   createdAt: string;
   updatedAt: string;
 }
