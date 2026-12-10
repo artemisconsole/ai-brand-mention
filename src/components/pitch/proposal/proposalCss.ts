@@ -23,3 +23,12 @@ export const BRAND_TOKENS: Record<"hop" | "artemis", string> = {
 export function proposalCss(brand: "hop" | "artemis"): string {
   return [BRAND_TOKENS[brand], BASE_CSS, V2_CSS].join("\n\n");
 }
+
+/**
+ * V1 (8-page thematic) cascade. The reference build-proposal.mjs `readBrandCss`
+ * returns `brand tokens -> brand theme -> base` with NO proposal-v2.css overlay,
+ * so the V1 report consumes only the base layout/components.
+ */
+export function proposalCssV1(brand: "hop" | "artemis"): string {
+  return [BRAND_TOKENS[brand], BASE_CSS].join("\n\n");
+}
