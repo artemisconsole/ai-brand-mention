@@ -3,11 +3,12 @@
 // directly). Returns null when the run lacks the sections the 9-page proposal needs, so the caller
 // can show a clear "needs full proposal data" notice instead of a broken page.
 
-import type { PitchDetail } from "@/lib/pitch/types";
-import type { BrandScore } from "@/lib/pitch/metrics";
+import type { PitchDetail, KeywordMatrix, KeywordMatrixCompetitor, KeywordMatrixRow, TrafficAndTopics, TrafficForecast, TechAudit } from "@/lib/pitch/types";
+import type { BrandScore, PitchMetrics } from "@/lib/pitch/metrics";
 import type { TechPriority } from "@/lib/pitch/types";
 import { buildProposalPlan } from "@/lib/pitch/proposalPlan";
-import { forecastCumulative } from "@/lib/pitch/forecast";
+import { forecastCumulative, buildForecast } from "@/lib/pitch/forecast";
+import { classifyIntent } from "@/lib/pitch/keywordMatrix";
 import type { ProposalData, ProposalV2, ProposalCompetitor, ProposalGap } from "@/components/pitch/proposal/renderProposalV2";
 import type { ProposalDataV1, ProposalRoadmapPhase } from "@/components/pitch/proposal/renderProposalV1";
 
@@ -34,6 +35,130 @@ function deriveTitle(text: string, fallback: string): string {
   return fallback;
 }
 
+/**
+ * Client-safe deterministic audit used when a run has no real technical audit (no site URL / Anthropic key).
+ * Mirrors the server mockAudit's findings, but defined here so the client report bundle doesn't import the
+ * server-only audit module (which pulls in fs/storage).
+ */
+function fallbackAudit(url: string): TechAudit {
+  return {
+    url,
+    summary:
+      "Core HTTPS, mobile viewport and indexability tags are intact, but three high-impact blockers restrict Google and AI retrieval: missing structured data, thin client-rendered copy with weak H1/H2 hierarchy, and overly broad robots.txt asset blocks.",
+    statusLabel: "Action Required",
+    score: 54,
+    mock: true,
+    checks: [
+      { label: "Structured Data (JSON-LD Entity Graph)", status: "bad", priority: "P1", impact: "SEO + GEO", finding: "Generic WebPage markup with no Organization/Product/Offer or FAQPage entities, so LLMs cannot reliably parse your services, pricing or FAQs.", recommendation: "Deploy connected Organization schema on the homepage and Product/Service + Offer + FAQPage JSON-LD across hub and detail pages." },
+      { label: "Crawlable Copy & Heading Hierarchy (H1/H2)", status: "bad", priority: "P1", impact: "SEO + GEO", finding: "Key page copy is minimal or injected dynamically, and several pages lack a single descriptive H1 targeting non-brand intent.", recommendation: "Set one keyword-aligned H1 per hub page, then semantic H2 sections for highlights, options and direct Q&A facts." },
+      { label: "robots.txt Asset & Parameter Blocking", status: "bad", priority: "P1", impact: "SEO", finding: "Wildcard rules disallow theme/plugin directories and all query strings, preventing Googlebot from rendering versioned CSS/JS.", recommendation: "Allow static CSS/JS directories, replace broad '/*?' with targeted rules, and verify the rendered DOM in Search Console." },
+      { label: "llms.txt & AI Crawler Guidance", status: "warn", priority: "P2", impact: "GEO", finding: "No /llms.txt at the domain root, so AI crawlers have no curated index of flagship pages, credentials or terms.", recommendation: "Publish a clean /llms.txt summarising positioning and linking to the key hub, FAQ and enquiry pages." },
+      { label: "Open Graph & Social Entity Signals", status: "warn", priority: "P2", impact: "GEO + UX", finding: "Missing og:image previews and mismatched locale tags weaken third-party citation snippets.", recommendation: "Define 1200x630 og:image tags with descriptive alt text per hub and standardise locale metadata." },
+      { label: "Core Web Vitals & Page Weight", status: "warn", priority: "P2", impact: "SEO", finding: "Uncompressed gallery imagery and duplicate tracking tags push mobile LCP above 4s on landing pages.", recommendation: "Convert heroes to WebP with responsive srcset, consolidate tracking, and target mobile LCP under 2.5s." },
+      { label: "Internal Linking & Topic Hub Silos", status: "info", priority: "P3", impact: "SEO + GEO", finding: "Detail pages sit isolated from topic hubs, diluting topical authority across clusters.", recommendation: "Implement hub-and-spoke breadcrumbs and contextual cross-links between hubs and supporting pages." },
+      { label: "XML Sitemap & Canonical Hygiene", status: "info", priority: "P3", impact: "SEO", finding: "The sitemap includes thin tag/archive URLs alongside core pages, wasting crawl budget.", recommendation: "Noindex thin archives, prune low-value URLs and enforce self-referencing HTTPS canonicals." },
+      { label: "HTTPS & SSL Security", status: "good", priority: "passed", impact: "SEO", finding: "Primary URLs serve HTTP 200 over HTTPS with clean redirects." },
+      { label: "Robots Meta & Snippet Permissions", status: "good", priority: "passed", impact: "GEO", finding: "index, follow, max-snippet:-1 and max-image-preview:large allow full rich snippets and AI previews." },
+      { label: "Mobile Viewport Configuration", status: "good", priority: "passed", impact: "SEO", finding: "A responsive viewport meta tag is implemented site-wide." },
+      { label: "Core Brand Title & Meta Baseline", status: "good", priority: "passed", impact: "SEO", finding: "Brand title and meta description tags are present without truncation." },
+    ],
+  };
+}
+
+function shortColName(name: string): string {
+  const n = (name || "").trim();
+  return n.length <= 14 ? n : n.split(/\s+/)[0].slice(0, 14) || n.slice(0, 14);
+}
+
+const cleanDom = (v: string) => (v || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
+
+/**
+ * Client-safe deterministic traffic & topics estimate for runs without AI-generated traffic data. Category-aware
+ * generic topic hubs and buyer keywords, clearly flagged as an estimate. Kept here (not imported from the server
+ * trafficTopics module) so the client report bundle stays free of the OpenAI SDK.
+ */
+function fallbackTrafficAndTopics(
+  brand: string,
+  domain: string | null,
+  category: string | undefined,
+  competitors: Array<{ name: string; domain: string | null }>,
+): TrafficAndTopics {
+  const cat = (category || "service").toLowerCase().split(/[,–—-]/)[0].trim() || "service";
+  return {
+    estimated: true,
+    mock: true,
+    baseline: {
+      brandedSharePct: 38,
+      nonBrandedSharePct: 62,
+      monthlyTrafficTotal: 1200,
+      monthlyTrafficNonBrand: 744,
+      totalKeywordsRanked: 420,
+      keywordsInTop10: 46,
+      totalAddressableDemand: 38000,
+    },
+    marketBenchmark: [
+      { name: brand, domain: cleanDom(domain || "") || "client.com", isClient: true, brandedTraffic: 456, nonBrandedTraffic: 744 },
+      ...competitors.slice(0, 4).map((c, i) => ({
+        name: c.name || c.domain || `Competitor ${i + 1}`,
+        domain: cleanDom(c.domain || "") || null,
+        isClient: false,
+        brandedTraffic: 900 - i * 140,
+        nonBrandedTraffic: 3200 - i * 520,
+      })),
+    ],
+    topicClusters: [
+      { priority: "P1 · Core", topic: `Core ${cat} & packages`, hubPath: "/services", keywordCount: 42, monthlyVolume: 14200, allocationPct: 32, conversionFit: "High — bottom funnel", sampleKeywords: [ { term: `${cat} packages`, volume: 2900 }, { term: `${cat} pricing`, volume: 1600 } ] },
+      { priority: "P1 · High AOV", topic: `Premium & high-value ${cat}`, hubPath: "/premium", keywordCount: 28, monthlyVolume: 8600, allocationPct: 26, conversionFit: "High value — longer stays", sampleKeywords: [ { term: `premium ${cat}`, volume: 880 }, { term: `best ${cat}`, volume: 1300 } ] },
+      { priority: "P2 · Growth", topic: `${cat} guides & comparisons`, hubPath: "/guides", keywordCount: 55, monthlyVolume: 9800, allocationPct: 24, conversionFit: "Mid funnel — research", sampleKeywords: [ { term: `${cat} comparison`, volume: 2400 }, { term: `${cat} reviews`, volume: 1100 } ] },
+      { priority: "P3 · Expand", topic: `Practical ${cat} info`, hubPath: "/info", keywordCount: 33, monthlyVolume: 5400, allocationPct: 18, conversionFit: "Top funnel — awareness", sampleKeywords: [ { term: `${cat} near me`, volume: 1900 }, { term: `${cat} cost`, volume: 720 } ] },
+    ],
+  };
+}
+
+/**
+ * Deterministic fallback keyword matrix for runs without a pasted Semrush export. Rows come from the
+ * topic-cluster sample keywords; competitor columns hold reproducible Top-10 positions while the client is
+ * mostly absent (the opportunity). Clearly labelled as an estimate so the user knows to paste real data.
+ */
+function synthKeywordMatrix(pitch: PitchDetail, traffic: TrafficAndTopics, m: PitchMetrics): KeywordMatrix {
+  const clientCol: KeywordMatrixCompetitor = {
+    id: "client",
+    name: pitch.brandName,
+    shortName: shortColName(pitch.brandName),
+    domain: pitch.domain ?? "",
+    isClient: true,
+  };
+  const compCols: KeywordMatrixCompetitor[] = m.brands
+    .filter((b) => !b.isTarget)
+    .slice(0, 4)
+    .map((b, i) => ({ id: `c${i}`, name: b.name, shortName: shortColName(b.name), domain: b.domain ?? "", isClient: false }));
+  const competitors = [clientCol, ...compCols];
+
+  const kws = traffic.topicClusters
+    .flatMap((t) => t.sampleKeywords.slice(0, 2).map((k) => ({ term: k.term, volume: k.volume })))
+    .slice(0, 12);
+  const rows: KeywordMatrixRow[] = kws.map((k, ri) => {
+    const ranks: Record<string, number | null> = {};
+    ranks["client"] = ri % 4 === 0 ? ((ri % 3) + 6) : null;
+    compCols.forEach((c, ci) => {
+      ranks[c.id] = (ri + ci) % 9 < 6 ? (((ri * 3 + ci * 2) % 9) + 1) : null;
+    });
+    return { keyword: k.term, volume: k.volume, intent: classifyIntent(k.term), ranks };
+  });
+
+  return {
+    searchEngineLabel: "Estimated preview · paste a Semrush Organic Positions export to replace",
+    competitors,
+    rows,
+    insights: [
+      { title: "Convert competitor-held demand", body: "Competitors already rank in the Top 10 for these buyer keywords; targeted hub pages convert that existing demand into enquiries." },
+      { title: "Prioritise transactional intent", body: "Lead with the transactional and package terms — they sit closest to a booking and compound fastest once ranked." },
+      { title: "Replace with live Semrush data", body: "Paste a Semrush Organic Positions export on the project to swap these estimates for real head-to-head SERP positions." },
+    ],
+    mock: true,
+  };
+}
+
 export interface ProposalBundle {
   data: ProposalData;
   /** V1 (8-page thematic) view data: the same sections plus a roadmap and reportTitle/promptCount meta. */
@@ -43,19 +168,46 @@ export interface ProposalBundle {
 
 export function proposalFromPitchDetail(pitch: PitchDetail): ProposalBundle | null {
   const report = pitch.report;
-  const forecast = pitch.forecast;
-  const traffic = pitch.trafficAndTopics;
-  const matrix = pitch.keywordMatrix;
-  const audit = pitch.techAudit;
-  // The 9-page proposal needs the full dataset. Any missing -> let the caller show a notice.
-  if (!report || !forecast || !traffic || !matrix || !audit) return null;
-  if (forecast.months.length < 12 || !traffic.topicClusters.length) return null;
+  // The proposal always renders for a completed brand run. Sections the run didn't capture — no Semrush
+  // paste (keyword matrix), or no OpenAI/Anthropic key (traffic / technical audit) — are filled with
+  // deterministic estimates and flagged in-report so the user knows exactly what to add. Only a run with
+  // no report at all (nothing to show) returns null.
+  if (!report) return null;
 
   const m = report.metrics;
   const target = m.target;
   const countries = (pitch.profile.countries ?? [pitch.profile.market.location]).filter(Boolean);
   const market = countries.join(", ") || pitch.profile.market.location || "—";
   const date = dateOf(report.finishedAt);
+
+  // ---- traffic & topics (real, else a deterministic estimate) -------------
+  const trafficEstimated = !pitch.trafficAndTopics;
+  const traffic: TrafficAndTopics =
+    pitch.trafficAndTopics ??
+    fallbackTrafficAndTopics(
+      pitch.brandName,
+      pitch.domain ?? null,
+      pitch.profile.category || undefined,
+      m.brands.filter((b) => !b.isTarget).slice(0, 5).map((b) => ({ name: b.name, domain: b.domain ?? null })),
+    );
+
+  // ---- forecast (real, else derived from the traffic baseline) ------------
+  const forecastEstimated = !pitch.forecast;
+  const forecast: TrafficForecast =
+    pitch.forecast ??
+    buildForecast({
+      baselineOrganic: traffic.baseline.monthlyTrafficTotal || traffic.baseline.monthlyTrafficNonBrand || 0,
+      addressableVolume:
+        traffic.baseline.totalAddressableDemand || traffic.topicClusters.reduce((s, t) => s + t.monthlyVolume, 0),
+    });
+
+  // ---- keyword matrix (real Semrush paste, else an estimate) --------------
+  const matrixEstimated = !pitch.keywordMatrix;
+  const matrix: KeywordMatrix = pitch.keywordMatrix ?? synthKeywordMatrix(pitch, traffic, m);
+
+  // ---- technical audit (real, else the deterministic preview audit) -------
+  const auditEstimated = !pitch.techAudit;
+  const audit: TechAudit = pitch.techAudit ?? fallbackAudit(pitch.domain ?? pitch.brandName);
 
   // ---- geoSnapshot --------------------------------------------------------
   const ranked = m.brands.slice(0, 8);
@@ -148,6 +300,20 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalBundle | nu
   // ---- methodology --------------------------------------------------------
   const methodologyText = `${m.prompts} unbranded buyer prompts were each asked on ChatGPT${m.answered.google_ai > 0 ? " and Google AI Overview" : ""}${market ? ` from ${market}` : ""} on ${date}. Visibility is the share of answers naming a brand; Share of Voice is a brand's share of all brand mentions (${totalMentions} total). Google SEO positions reflect Top 10 organic results; traffic forecasts apply conservative Top 5–10 CTR modelling (${forecast.assumptions.blendedCtrPct.toFixed(1)}% blended CTR across ${forecast.assumptions.targetTop10CoveragePct}% of addressable volume) plus incremental AI citation capture.`;
 
+  // Flag any sections filled with deterministic estimates so the reader knows what to replace with real data.
+  const estimatedParts: string[] = [];
+  if (trafficEstimated) estimatedParts.push("traffic & topic benchmark");
+  if (forecastEstimated) estimatedParts.push("growth forecast");
+  if (matrixEstimated) estimatedParts.push("keyword ranking matrix");
+  if (auditEstimated) estimatedParts.push("technical audit");
+  const estimatedNote = estimatedParts.length
+    ? ` Note: the ${estimatedParts.join(", ")} ${estimatedParts.length === 1 ? "section is a deterministic estimate" : "sections are deterministic estimates"} — paste a Semrush export (keyword matrix) and set your OpenAI / Anthropic keys (traffic & audit) on the project to replace ${estimatedParts.length === 1 ? "it" : "them"} with live data.`
+    : "";
+  const methodologyFull = methodologyText + estimatedNote;
+  const auditSummary = auditEstimated
+    ? `Estimated preview — add a site URL and an Anthropic key on the project to run the real technical audit. ${audit.summary}`
+    : audit.summary;
+
   // ---- plan -> v2.proposalMeta -------------------------------------------
   const plan = pitch.proposalPlan ?? buildProposalPlan(pitch);
   const topicExecutionPillars = plan.topicExecutionPillars?.length
@@ -229,12 +395,12 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalBundle | nu
     technicalAudit: {
       score: audit.score ?? 0,
       statusLabel: audit.statusLabel ?? "Action Required",
-      summary: audit.summary,
+      summary: auditSummary,
       issues,
       passedChecks,
     },
     methodology: {
-      text: methodologyText,
+      text: methodologyFull,
       dataSourceCredit: "AI Visibility, Organic Search & Technical Audit Suite",
     },
     copy: {
