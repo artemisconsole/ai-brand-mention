@@ -9,6 +9,7 @@ import type { TechPriority } from "@/lib/pitch/types";
 import { buildProposalPlan } from "@/lib/pitch/proposalPlan";
 import { forecastCumulative } from "@/lib/pitch/forecast";
 import type { ProposalData, ProposalV2, ProposalCompetitor, ProposalGap } from "@/components/pitch/proposal/renderProposalV2";
+import type { ProposalDataV1, ProposalRoadmapPhase } from "@/components/pitch/proposal/renderProposalV1";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 const pct1 = (f: number) => `${(f * 100).toFixed(1)}%`;
@@ -35,6 +36,8 @@ function deriveTitle(text: string, fallback: string): string {
 
 export interface ProposalBundle {
   data: ProposalData;
+  /** V1 (8-page thematic) view data: the same sections plus a roadmap and reportTitle/promptCount meta. */
+  dataV1: ProposalDataV1;
   v2: ProposalV2;
 }
 
@@ -256,5 +259,63 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalBundle | nu
     },
   };
 
-  return { data, v2 };
+  // ---- roadmap (V1 page 8) : derived from the workstream timeline, else a generic 3-phase plan ----
+  const wt = plan.workstreamTimeline;
+  const roadmap: ProposalRoadmapPhase[] =
+    wt?.phases?.length
+      ? wt.phases.slice(0, 4).map((ph, i) => {
+          const deliverables = (wt.tracks ?? [])
+            .map((t) => t.cells?.[i])
+            .filter((c): c is string => Boolean(c && c.trim()));
+          return {
+            phase: `Phase 0${i + 1}`,
+            timeframe: ph.range,
+            title: ph.label,
+            deliverables: deliverables.length ? deliverables : [ph.focus].filter(Boolean),
+          };
+        })
+      : [
+          {
+            phase: "Phase 01",
+            timeframe: "Month 1",
+            title: "Technical & AI Entity Foundation",
+            deliverables: [
+              `Resolve the ${issues.filter((i) => i.priority === "P1").length} P1 critical blockers (schema, on-page copy, crawl access)`,
+              "Publish entity schema (Organisation, Service, FAQPage) and verify clean Googlebot & AI crawler access",
+              "Configure enquiry/booking conversion tracking and Search Console hub segments",
+            ],
+          },
+          {
+            phase: "Phase 02",
+            timeframe: "Months 2–4",
+            title: "Priority Topic Hubs & Content",
+            deliverables: [
+              `Launch the top ${Math.min(3, traffic.topicClusters.length)} non-brand topic hubs with conversion-engineered pages`,
+              "Build hub-and-spoke internal linking and align facts across the sources AI engines cite",
+              "Resolve P2 high-priority audit items to strengthen discoverability and page speed",
+            ],
+          },
+          {
+            phase: "Phase 03",
+            timeframe: "Months 5–12",
+            title: "Authority Scale & AI Citation Growth",
+            deliverables: [
+              "Scale supporting content to push priority keywords into Top 5–10 stability",
+              "Earn recurring AI Search citations across the high-intent buyer prompts",
+              `Reach the ${fmt(m12Tot)}/mo run-rate target and report on booking-enquiry impact`,
+            ],
+          },
+        ];
+
+  const dataV1: ProposalDataV1 = {
+    ...data,
+    meta: {
+      ...data.meta,
+      reportTitle: "SEO & GEO Growth Audit",
+      promptCount: m.prompts,
+    },
+    roadmap,
+  };
+
+  return { data, dataV1, v2 };
 }
