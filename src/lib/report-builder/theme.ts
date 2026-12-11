@@ -81,8 +81,8 @@ export const STUDIO_LAYOUT_CSS = `
 .rs-card-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--rs-muted); margin: 0 0 14px; }
 .rs-bar-row { display: grid; grid-template-columns: 120px 1fr 54px; align-items: center; gap: 10px; margin-bottom: 9px; }
 .rs-bar-label { font-size: 12.5px; color: var(--rs-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rs-bar-track { height: 16px; background: var(--rs-surface-subtle); border-radius: 8px; overflow: hidden; }
-.rs-bar-fill { height: 100%; border-radius: 8px; }
+.rs-bar-track { height: 16px; background: var(--rs-surface-subtle); border-radius: 8px; overflow: hidden; display: block; }
+.rs-bar-fill { display: block; height: 100%; min-width: 2px; border-radius: 8px; }
 .rs-bar-val { font-size: 12.5px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .rs-donut-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
 .rs-legend { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; }
