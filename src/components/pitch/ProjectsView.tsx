@@ -15,6 +15,9 @@ const PROMPT_COUNTS = [5, 10, 15, 20, 25, 30];
 type PromptRow = { id: string; text: string };
 const rowId = () => `pr_${Math.random().toString(36).slice(2, 9)}`;
 
+/** A saved Report Studio document for this project (mirror of the server ReportIndexRow; no server import). */
+type StudioReportRow = { id: string; title: string; published: boolean; updatedAt: string };
+
 /** The host of a URL or domain string, for the favicon (null when it has no dot, e.g. a bare brand name). */
 function domainOf(s: string): string | null {
   const raw = (s || "").trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "");
@@ -80,6 +83,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
   const [selPrompts, setSelPrompts] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<PitchProject | null>(null);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
+  const [studioReports, setStudioReports] = useState<StudioReportRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -130,6 +134,34 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
     await fetch(`/api/pitch/projects/${selected.id}/runs?runId=${encodeURIComponent(runId)}`, { method: "DELETE" }).catch(() => null);
     const r = await fetch(`/api/pitch/projects/${selected.id}/runs`, { cache: "no-store" }).catch(() => null);
     setRuns(r?.ok ? ((await r.json()) as RunRecord[]) : []);
+  }
+
+  // Saved Report Studio documents for the selected project (editable/shareable reports).
+  async function loadStudioReports(projectId: string) {
+    const r = await fetch(`/api/reports?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" }).catch(() => null);
+    setStudioReports(r?.ok ? ((await r.json()) as StudioReportRow[]) : []);
+  }
+  useEffect(() => {
+    let cancelled = false;
+    async function run() {
+      if (!selected) {
+        setStudioReports(null);
+        return;
+      }
+      const r = await fetch(`/api/reports?projectId=${encodeURIComponent(selected.id)}`, { cache: "no-store" }).catch(() => null);
+      if (cancelled) return;
+      setStudioReports(r?.ok ? ((await r.json()) as StudioReportRow[]) : []);
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  async function removeStudioReport(id: string) {
+    if (!selected) return;
+    await fetch(`/api/reports/${id}`, { method: "DELETE" }).catch(() => null);
+    await loadStudioReports(selected.id);
   }
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -492,8 +524,56 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
                     {run.totalAnswers} answers · {run.engines.join(" + ")}
                   </span>
                   <span className="ml-auto flex items-center gap-3">
-                    <ReportLauncher input={run.input} label="View report" />
+                    <ReportLauncher input={run.input} label="View report" projectId={selected?.id} />
                     <button type="button" onClick={() => void removeRun(run.runId)} className="text-xs hover:underline" style={{ color: "var(--text-muted)" }}>
+                      Delete
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Studio reports" subtitle="editable, shareable reports you can drag-and-drop and auto-fill">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+              Create one with &ldquo;Edit in Studio&rdquo; on a run above.
+            </p>
+            {selected ? (
+              <button
+                type="button"
+                onClick={() => void loadStudioReports(selected.id)}
+                className="text-xs hover:underline"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Refresh
+              </button>
+            ) : null}
+          </div>
+          {studioReports === null ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading...</p>
+          ) : studioReports.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>No Studio reports yet.</p>
+          ) : (
+            <div className="flex flex-col">
+              {studioReports.map((rep) => (
+                <div key={rep.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t py-2.5 first:border-t-0" style={{ borderColor: "var(--gridline)" }}>
+                  <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                    {rep.title || "Untitled report"}
+                  </span>
+                  <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    {rep.published ? "Published" : "Draft"} · updated{" "}
+                    {new Date(rep.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+                  </span>
+                  <span className="ml-auto flex items-center gap-3">
+                    <a href={`/report/edit?id=${rep.id}`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold" style={{ color: "var(--series-1)" }}>
+                      Open editor ↗
+                    </a>
+                    <a href={`/r/${rep.id}`} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline" style={{ color: "var(--text-secondary)" }}>
+                      View ↗
+                    </a>
+                    <button type="button" onClick={() => void removeStudioReport(rep.id)} className="text-xs hover:underline" style={{ color: "var(--text-muted)" }}>
                       Delete
                     </button>
                   </span>
