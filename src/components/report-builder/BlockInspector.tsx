@@ -7,6 +7,7 @@
  * mutates the incoming block), which keeps the React-compiler lint happy and autosave honest.
  */
 
+import { useState } from "react";
 import type {
   BarChartBlock,
   Block,
@@ -26,7 +27,7 @@ import type {
   TableBlock,
   TableCell,
 } from "@/lib/report-builder/document";
-import { seriesColor } from "@/lib/report-builder/document";
+import { MAX_IMAGE_CHARS, seriesColor } from "@/lib/report-builder/document";
 import { Btn, Field, MiniBtn, NumberInput, Select, TextArea, TextInput } from "@/components/report-builder/ui";
 import { RichTextEditor } from "@/components/report-builder/RichTextEditor";
 
@@ -42,10 +43,46 @@ const numsToText = (pts: number[]) => pts.join(", ");
 const textToNums = (t: string): number[] =>
   t
     .split(",")
-    .map((p) => Number(p.trim()))
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(Number)
     .filter((n) => Number.isFinite(n));
 const listToText = (xs: string[]) => xs.join(", ");
 const textToList = (t: string): string[] => t.split(",").map((p) => p.trim()).filter(Boolean);
+
+/**
+ * A comma-separated list as one text field. It keeps the text exactly as typed: re-formatting the parsed list on
+ * every keystroke would delete a comma the moment it is typed.
+ */
+function ListInput({ initial, onText, ariaLabel, placeholder }: { initial: string; onText: (v: string) => void; ariaLabel?: string; placeholder?: string }) {
+  const [text, setText] = useState(initial);
+  return (
+    <TextInput
+      value={text}
+      ariaLabel={ariaLabel}
+      placeholder={placeholder}
+      onChange={(v) => {
+        setText(v);
+        onText(v);
+      }}
+    />
+  );
+}
+
+/** Shrink a picked picture so the saved report stays small; a transparent one keeps its transparency. */
+async function imageDataUrl(file: File): Promise<string> {
+  const picture = await createImageBitmap(file);
+  for (const width of [1600, 1100, 800]) {
+    const scale = Math.min(1, width / picture.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/webp", 0.85);
+    if (url.length <= MAX_IMAGE_CHARS) return url;
+  }
+  throw new Error("That picture is too detailed to store. Use a smaller one, or paste a link to it.");
+}
 
 function RowShell({ children, onRemove }: { children: React.ReactNode; onRemove: () => void }) {
   return (
@@ -115,7 +152,7 @@ function KpiGridForm({ block, onChange }: { block: KpiGridBlock; onChange: (b: B
           </RowShell>
         ))}
       </div>
-      <Btn onClick={() => onChange({ ...block, items: [...block.items, { label: "Metric", value: "0" }] })}>+ Add metric</Btn>
+      <Btn onClick={() => onChange({ ...block, items: [...block.items, { label: "Metric", value: "" }] })}>+ Add metric</Btn>
     </>
   );
 }
@@ -178,7 +215,7 @@ function LineChartForm({ block, onChange }: { block: LineChartBlock; onChange: (
         <TextInput value={block.title ?? ""} onChange={(v) => onChange({ ...block, title: v || undefined })} />
       </Field>
       <Field label="X-axis labels (comma separated)">
-        <TextInput value={listToText(block.xLabels)} onChange={(v) => onChange({ ...block, xLabels: textToList(v) })} placeholder="M1, M2, M3" />
+        <ListInput initial={listToText(block.xLabels)} onText={(v) => onChange({ ...block, xLabels: textToList(v) })} placeholder="M1, M2, M3" />
       </Field>
       <div className="flex flex-col gap-2">
         {block.lines.map((ln, i) => (
@@ -195,7 +232,7 @@ function LineChartForm({ block, onChange }: { block: LineChartBlock; onChange: (
                 style={{ borderColor: "var(--border-hairline)" }}
               />
             </div>
-            <TextInput value={numsToText(ln.points)} ariaLabel="Points" onChange={(v) => setLine(i, { points: textToNums(v) })} placeholder="10, 18, 27" />
+            <ListInput initial={numsToText(ln.points)} ariaLabel="Points" onText={(v) => setLine(i, { points: textToNums(v) })} placeholder="10, 18, 27" />
           </RowShell>
         ))}
       </div>
@@ -305,20 +342,30 @@ function CtaForm({ block, onChange }: { block: CtaBlock; onChange: (b: Block) =>
 }
 
 function ImageForm({ block, onChange }: { block: ImageBlock; onChange: (b: Block) => void }) {
-  function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+  const [error, setError] = useState<string | null>(null);
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => onChange({ ...block, src: String(reader.result) });
-    reader.readAsDataURL(file);
+    setError(null);
+    try {
+      onChange({ ...block, src: await imageDataUrl(file) });
+    } catch (err) {
+      setError(err instanceof Error && err.message.startsWith("That picture") ? err.message : "That file couldn't be read as a picture.");
+    }
   }
+  const uploaded = block.src.startsWith("data:");
   return (
     <>
-      <Field label="Image URL or data URL">
-        <TextInput value={block.src} onChange={(v) => onChange({ ...block, src: v })} placeholder="https://… or upload below" />
+      <Field label="Upload an image">
+        <input type="file" accept="image/*" onChange={(e) => void onFile(e)} className="text-xs" style={{ color: "var(--text-secondary)" }} />
       </Field>
-      <Field label="Upload an image" hint="Reads the file into a data URL stored with the block.">
-        <input type="file" accept="image/*" onChange={onFile} className="text-xs" style={{ color: "var(--text-secondary)" }} />
+      {error ? (
+        <p role="alert" className="text-xs" style={{ color: "var(--status-critical, #D64545)" }}>
+          {error}
+        </p>
+      ) : null}
+      <Field label="Or link to one" hint={uploaded ? "Using the uploaded picture. A link here replaces it." : undefined}>
+        <TextInput value={uploaded ? "" : block.src} onChange={(v) => onChange({ ...block, src: v })} placeholder="https://…" />
       </Field>
       <Field label="Alt text">
         <TextInput value={block.alt ?? ""} onChange={(v) => onChange({ ...block, alt: v || undefined })} />
@@ -375,6 +422,9 @@ const TYPE_LABEL: Record<Block["type"], string> = {
   legacySection: "Legacy section",
 };
 
+const DATA_TYPES: ReadonlySet<Block["type"]> = new Set(["kpiGrid", "barChart", "donutChart", "lineChart", "table"]);
+
+/** Mount with key={block.id}: some fields hold their own text while it is being typed. */
 export function BlockInspector({ block, onChange }: { block: Block; onChange: (b: Block) => void }) {
   return (
     <div className="flex flex-col gap-3">
@@ -382,9 +432,6 @@ export function BlockInspector({ block, onChange }: { block: Block; onChange: (b
         <h3 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
           {TYPE_LABEL[block.type]}
         </h3>
-        <span className="text-[11px] tabular-nums" style={{ color: "var(--text-secondary)" }}>
-          {block.id}
-        </span>
       </div>
       {block.type === "heading" ? <HeadingForm block={block} onChange={onChange} /> : null}
       {block.type === "richtext" ? <RichTextForm block={block} onChange={onChange} /> : null}
@@ -418,6 +465,11 @@ export function BlockInspector({ block, onChange }: { block: Block; onChange: (b
         <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
           A horizontal rule. Nothing to configure.
         </p>
+      ) : null}
+      {DATA_TYPES.has(block.type) ? (
+        <Field label="Source" hint="Printed under the block, so the client can see where the numbers come from.">
+          <TextInput value={block.source ?? ""} onChange={(v) => onChange({ ...block, source: v || undefined })} placeholder="e.g. Semrush, 12 Dec 2026" />
+        </Field>
       ) : null}
     </div>
   );

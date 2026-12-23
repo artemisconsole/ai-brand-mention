@@ -11,7 +11,7 @@
  */
 
 import { useState } from "react";
-import type { Block, BlockType, ReportDocument } from "@/lib/report-builder/document";
+import { isEmptyDataBlock, type Block, type BlockType, type ReportDocument } from "@/lib/report-builder/document";
 import { BlockView } from "@/components/report-builder/BlockView";
 import { studioThemeCss, STUDIO_LAYOUT_CSS } from "@/lib/report-builder/theme";
 import { MiniBtn } from "@/components/report-builder/ui";
@@ -32,6 +32,9 @@ const EDITOR_OVERLAY_CSS = `
 .rs-ed-drop-before::before, .rs-ed-drop-after::after { content: ""; position: absolute; left: -4px; right: -4px; height: 3px; background: var(--rs-accent); border-radius: 3px; z-index: 7; }
 .rs-ed-drop-before::before { top: -13px; }
 .rs-ed-drop-after::after { bottom: -13px; }
+.rs-ed-needs { border: 1.5px dashed var(--rs-border); border-radius: 12px; padding: 14px 16px; }
+.rs-ed-needs strong { display: block; font-size: 13.5px; color: var(--rs-ink); }
+.rs-ed-needs span { font-size: 12.5px; color: var(--rs-muted); }
 .rs-ed-empty { border: 1.5px dashed var(--rs-border); border-radius: 12px; padding: 40px 20px; text-align: center; color: var(--rs-muted); font-size: 14px; }
 `;
 
@@ -48,7 +51,6 @@ const ALL_TYPES: BlockType[] = [
   "image",
   "divider",
   "spacer",
-  "legacySection",
 ];
 
 export interface CanvasProps {
@@ -207,7 +209,19 @@ export function BlockCanvas({ doc, selectedId, onSelect, onReorder, onDuplicate,
                 </div>
 
                 <div className="rs-ed-preview">
-                  <BlockView block={b} />
+                  {isEmptyDataBlock(b) ? (
+                    <div className="rs-ed-needs">
+                      <strong>{("title" in b && b.title) || TYPE_LABEL[b.type]}: no data yet</strong>
+                      <span>{b.needs ?? "Add values in the Block panel."} Clients don&rsquo;t see this block until it has data.</span>
+                    </div>
+                  ) : b.type === "image" && !b.src ? (
+                    <div className="rs-ed-needs">
+                      <strong>Image: none chosen</strong>
+                      <span>Upload a picture in the Block panel.</span>
+                    </div>
+                  ) : (
+                    <BlockView block={b} />
+                  )}
                 </div>
               </div>
             ))

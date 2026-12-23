@@ -28,7 +28,8 @@ import {
 } from "./sections";
 import { buildProposalPlan } from "@/lib/pitch/proposalPlan";
 
-export type ReportLayout = "v1" | "v2";
+/** "geo" is the one-page GEO visibility snapshot: measured AI answers only, no SEO, forecast or audit sections. */
+export type ReportLayout = "geo" | "v1" | "v2";
 
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -497,8 +498,9 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
         }
         .pr-ink { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .pr-frame { width: 100%; border-collapse: collapse; }
-        .pr-frame td { padding: 0; }
-        .pr-frame thead, .pr-frame tfoot { display: none; }
+        /* Direct children only: the report's own tables sit inside this frame and keep their headers and padding. */
+        .pr-frame > * > tr > td { padding: 0; }
+        .pr-frame > thead, .pr-frame > tfoot { display: none; }
         @media print {
           /* Margin 0 stops the browser printing its date, page title and address on each page; the frame's repeating
              header and footer rows give every page its top and bottom margin instead, the root its side margins. */
@@ -507,8 +509,8 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
           body * { visibility: hidden; }
           .pr-root, .pr-root * { visibility: visible; }
           .pr-root { position: absolute; left: 0; top: 0; width: 100%; box-sizing: border-box; padding: 0 10mm; }
-          .pr-frame thead { display: table-header-group; }
-          .pr-frame tfoot { display: table-footer-group; }
+          .pr-frame > thead { display: table-header-group; }
+          .pr-frame > tfoot { display: table-footer-group; }
           .pr-noprint { display: none !important; }
           .pr-card, .pr-keep { break-inside: avoid; }
           .pr-root { background: #fff !important; }
@@ -527,7 +529,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
         }
       `}</style>
       {actions && <div className="pr-noprint mx-auto flex max-w-[880px] flex-wrap items-center justify-end gap-2 px-4 pt-4">{actions}</div>}
-      <ProposalCoverPage
+      {layout === "geo" ? null : <ProposalCoverPage
         theme={theme}
         logo={<AgencyLogo theme={theme} />}
         clientName={pitch.brandName}
@@ -536,7 +538,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
         industry={pitch.profile.category}
         subheadline={coverSubheadline}
         date={date}
-      />
+      />}
       <table className="pr-frame">
         <thead aria-hidden>
           <tr>
@@ -614,11 +616,11 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
 
                 <CompetitorRankingSection brands={table} target={m.target} colours={colours} answered={m.answered} theme={theme} />
 
-                {pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? (
+                {layout !== "geo" && pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? (
                   <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} />
                 ) : null}
 
-                {pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null}
+                {layout !== "geo" && pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null}
 
                 {(m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0) && (
                   <>
@@ -657,11 +659,11 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
                   )}
                 </div>
 
-                {pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null}
+                {layout !== "geo" && pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null}
 
-                {pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null}
+                {layout !== "geo" && pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null}
 
-                {pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null}
+                {layout !== "geo" && pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null}
                 </>
                 )}
 
@@ -689,7 +691,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
           </tr>
         </tbody>
       </table>
-      <ProposalThankYouPage theme={theme} logo={<AgencyLogo theme={theme} />} />
+      {layout === "geo" ? null : <ProposalThankYouPage theme={theme} logo={<AgencyLogo theme={theme} />} />}
     </div>
   );
 }

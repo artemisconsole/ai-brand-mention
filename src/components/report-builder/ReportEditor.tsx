@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { Block, BlockType, ReportDocument } from "@/lib/report-builder/document";
-import { emptyBlock, newBlockId } from "@/lib/report-builder/document";
+import { emptyBlock, isEmptyDataBlock, newBlockId } from "@/lib/report-builder/document";
+import { api } from "@/components/report-builder/api";
 import { BlockCanvas } from "@/components/report-builder/BlockCanvas";
 import { BlockInspector } from "@/components/report-builder/BlockInspector";
 import { DataPanel } from "@/components/report-builder/DataPanel";
@@ -71,7 +72,7 @@ export function ReportEditor() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/reports/${id}`);
+        const res = await fetch(`/api/reports/${id}`, { cache: "no-store" });
         if (cancelled) return;
         if (res.status === 404) {
           setLoadError(null);
@@ -106,22 +107,14 @@ export function ReportEditor() {
       setSaving(true);
       setSaveError(false);
       try {
-        const res = await fetch(`/api/reports/${d.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(savable(d)),
-        });
-        if (!res.ok) {
-          const text = await res.text().catch(() => "");
-          throw new Error(text || `Save failed (${res.status})`);
-        }
-        // Keep local state as the source of truth (so in-flight edits aren't clobbered); the response
-        // only confirms the save.
-        await res.json().catch(() => null);
+        // Keep local state as the source of truth, so edits made while saving aren't overwritten by the response.
+        await api(`/api/reports/${d.id}`, "PUT", savable(d));
         setLastSavedSig(payloadSig);
+        return true;
       } catch (e) {
         setSaveError(true);
         pushToast(e instanceof Error ? e.message : "Couldn't save the report.", "err");
+        return false;
       } finally {
         setSaving(false);
       }
@@ -139,10 +132,19 @@ export function ReportEditor() {
     };
   }, [dirty, doc, saveDoc]);
 
-  const saveNow = useCallback(() => {
+  /** Save now if anything changed; false when the save failed. */
+  const saveNow = useCallback(async () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    if (doc) void saveDoc(doc);
-  }, [doc, saveDoc]);
+    return !doc || !dirty || saveDoc(doc);
+  }, [doc, dirty, saveDoc]);
+
+  // Leaving within the autosave delay would lose the last edits, so the browser asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   /* ---------- block ops ---------- */
   const patchDoc = useCallback((patch: Partial<ReportDocument>) => {
@@ -210,14 +212,13 @@ export function ReportEditor() {
     setLastSavedSig(sig(next)); // automap already persisted this server-side
     setSaveError(false);
     setSelectedId((cur) => (next.blocks.some((b) => b.id === cur) ? cur : (next.blocks[0]?.id ?? null)));
-    setTab("inspect");
   }, []);
 
   const selectedBlock = useMemo(() => doc?.blocks.find((b) => b.id === selectedId) ?? null, [doc, selectedId]);
 
   /* ---------- states ---------- */
   if (!id) {
-    return <CenterNote>No report id. Open this editor as /report/edit?id=&lt;reportId&gt;.</CenterNote>;
+    return <CenterNote>This link doesn&rsquo;t point to a report. Open one from the Studio tab.</CenterNote>;
   }
   if (loadState === "loading") {
     return <CenterNote>Loading report…</CenterNote>;
@@ -226,7 +227,7 @@ export function ReportEditor() {
     return <CenterNote tone="err">{loadError ?? "Something went wrong loading the report."}</CenterNote>;
   }
   if (!doc) {
-    return <CenterNote>That report could not be found.</CenterNote>;
+    return <CenterNote>This report no longer exists. It may have been deleted.</CenterNote>;
   }
 
   const saveLabel = saving ? "Saving…" : saveError ? "Save failed" : dirty ? "Unsaved changes" : "Saved";
@@ -238,9 +239,9 @@ export function ReportEditor() {
         style={{ borderColor: "var(--border-hairline)", background: "var(--surface-1)" }}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            Report Studio
-          </span>
+          <a href="/proposal-pitching?view=studio" className="text-sm font-semibold hover:underline" style={{ color: "var(--text-primary)" }}>
+            ← Studio
+          </a>
           <span className="truncate text-sm" style={{ color: "var(--text-secondary)" }} title={doc.title}>
             {doc.title || "Untitled report"}
           </span>
@@ -253,16 +254,20 @@ export function ReportEditor() {
           >
             {saveLabel}
           </span>
-          <a
-            href={`/r/${doc.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium"
-            style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)", background: "var(--surface-1)" }}
-          >
-            View public ↗
-          </a>
-          <Btn variant="primary" onClick={saveNow} disabled={saving}>
+          {doc.published && doc.shareId ? (
+            <a
+              href={`/r/${doc.shareId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium"
+              style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)", background: "var(--surface-1)" }}
+            >
+              View as client
+            </a>
+          ) : (
+            <Btn onClick={() => setTab("share")}>Publish</Btn>
+          )}
+          <Btn variant="primary" onClick={() => void saveNow()} disabled={saving || !dirty}>
             Save
           </Btn>
         </div>
@@ -315,17 +320,17 @@ export function ReportEditor() {
           <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-3">
             {tab === "inspect" ? (
               selectedBlock ? (
-                <BlockInspector block={selectedBlock} onChange={updateBlock} />
+                <BlockInspector key={selectedBlock.id} block={selectedBlock} onChange={updateBlock} />
               ) : (
                 <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                  Select a block in the canvas to edit it, or add one.
+                  Select a block to edit it, or add one.
                 </p>
               )
             ) : null}
 
             {tab === "design" ? <DesignTab doc={doc} patchDoc={patchDoc} /> : null}
 
-            {tab === "data" ? <DataPanel reportId={doc.id} onReplaceDoc={replaceDoc} pushToast={pushToast} /> : null}
+            {tab === "data" ? <DataPanel reportId={doc.id} saveFirst={saveNow} onReplaceDoc={replaceDoc} pushToast={pushToast} /> : null}
 
             {tab === "share" ? <ShareTab doc={doc} patchDoc={patchDoc} pushToast={pushToast} /> : null}
           </div>
@@ -400,24 +405,6 @@ function DesignTab({ doc, patchDoc }: { doc: ReportDocument; patchDoc: (p: Parti
           })}
         </div>
       </div>
-
-      <label className="mt-1 flex items-center justify-between gap-3 rounded-md border px-3 py-2.5" style={{ borderColor: "var(--border-hairline)" }}>
-        <span className="flex flex-col">
-          <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-            Published
-          </span>
-          <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            When on, the public and embed links resolve.
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={doc.published}
-          onChange={(e) => patchDoc({ published: e.target.checked })}
-          className="h-5 w-5 flex-none"
-          aria-label="Published"
-        />
-      </label>
     </div>
   );
 }
@@ -433,63 +420,73 @@ function ShareTab({
 }) {
   // This tab only renders on client interaction (never during hydration), so reading the live origin
   // here is safe and needs no state.
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const publicUrl = `${origin}/r/${doc.id}`;
-  const embedSnippet = `<iframe src="${origin}/r/${doc.id}/embed" width="100%" height="900" style="border:0"></iframe>`;
+  const publicUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/r/${doc.shareId}`;
+  const embedSnippet = `<iframe src="${publicUrl}/embed" width="100%" height="900" style="border:0"></iframe>`;
+  const waiting = doc.blocks.filter(isEmptyDataBlock).length;
+  const estimates = doc.blocks.filter((b) => /\bestimate\b/i.test(b.source ?? "") && !isEmptyDataBlock(b)).length;
+  const inputStyle = { borderColor: "var(--border-hairline)", background: "var(--surface-0, #fff)", color: "var(--text-primary)" };
 
   async function copy(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
       pushToast(`${label} copied.`, "ok");
     } catch {
-      pushToast("Couldn't copy to clipboard.", "err");
+      pushToast("Couldn't copy. Select the text and copy it instead.", "err");
     }
   }
   return (
     <div className="flex flex-col gap-4">
-      {!doc.published ? (
-        <div className="rounded-md border px-3 py-2 text-xs" style={{ borderColor: "var(--status-critical, #D64545)", color: "var(--status-critical, #D64545)" }}>
-          This report isn’t published yet — the links below won’t resolve until you turn on Published in the Design tab.
-        </div>
+      <label className="flex items-center justify-between gap-3 rounded-md border px-3 py-2.5" style={{ borderColor: "var(--border-hairline)" }}>
+        <span className="flex flex-col">
+          <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+            Published
+          </span>
+          <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            Anyone with the client link can read the report. They can&rsquo;t edit it.
+          </span>
+        </span>
+        <input type="checkbox" checked={doc.published} onChange={(e) => patchDoc({ published: e.target.checked })} className="h-5 w-5 flex-none" aria-label="Published" />
+      </label>
+
+      {waiting || estimates ? (
+        <ul className="flex flex-col gap-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+          {waiting ? (
+            <li>
+              {waiting} block{waiting === 1 ? " has" : "s have"} no data yet, so the client won&rsquo;t see {waiting === 1 ? "it" : "them"}.
+            </li>
+          ) : null}
+          {estimates ? (
+            <li>
+              {estimates} block{estimates === 1 ? " uses" : "s use"} AI-estimated figures, labelled as estimates. Replace them with measured data if you can.
+            </li>
+          ) : null}
+        </ul>
       ) : null}
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
-          Public link
-        </span>
-        <div className="flex items-center gap-1.5">
-          <input
-            readOnly
-            value={publicUrl}
-            onFocus={(e) => e.currentTarget.select()}
-            className="min-w-0 flex-1 rounded-md border px-2.5 py-1.5 text-sm"
-            style={{ borderColor: "var(--border-hairline)", background: "var(--surface-0, #fff)", color: "var(--text-primary)" }}
-          />
-          <Btn onClick={() => void copy(publicUrl, "Link")}>Copy</Btn>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
-          Embed snippet
-        </span>
-        <textarea
-          readOnly
-          value={embedSnippet}
-          rows={3}
-          onFocus={(e) => e.currentTarget.select()}
-          className="w-full resize-none rounded-md border px-2.5 py-1.5 font-mono text-xs"
-          style={{ borderColor: "var(--border-hairline)", background: "var(--surface-0, #fff)", color: "var(--text-primary)" }}
-        />
-        <Btn onClick={() => void copy(embedSnippet, "Embed snippet")}>Copy embed code</Btn>
-      </div>
-
-      <label className="flex items-center justify-between gap-3 rounded-md border px-3 py-2.5" style={{ borderColor: "var(--border-hairline)" }}>
-        <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-          Published
-        </span>
-        <input type="checkbox" checked={doc.published} onChange={(e) => patchDoc({ published: e.target.checked })} className="h-5 w-5" aria-label="Published" />
-      </label>
+      {doc.published ? (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+              Client link
+            </span>
+            <div className="flex items-center gap-1.5">
+              <input readOnly value={publicUrl} aria-label="Client link" onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 rounded-md border px-2.5 py-1.5 text-sm" style={inputStyle} />
+              <Btn onClick={() => void copy(publicUrl, "Link")}>Copy</Btn>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+              Embed code
+            </span>
+            <textarea readOnly value={embedSnippet} rows={3} aria-label="Embed code" onFocus={(e) => e.currentTarget.select()} className="w-full resize-none rounded-md border px-2.5 py-1.5 font-mono text-xs" style={inputStyle} />
+            <Btn onClick={() => void copy(embedSnippet, "Embed code")}>Copy embed code</Btn>
+          </div>
+        </>
+      ) : (
+        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+          This is a draft. Turn on Published to get a link and embed code for the client.
+        </p>
+      )}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 /**
  * Report Studio — server-only persistence.
  *
- * Reports live in the shared blob store alongside projects/runs, so a live share link resolves for
- * anyone (the "fully public" MVP) and the data survives beyond a single browser tab.
+ * Reports live in the shared blob store alongside projects/runs, so they survive beyond a single browser
+ * tab. A published report is also readable through its public link, /r/{shareId}, which never reveals the
+ * editor id.
  *
  * SERVER ONLY: imports blobJson (→ fs/Vercel Blob/Supabase). Never import this from a client module,
  * or the storage driver gets pulled into the browser bundle. Client code talks to the REST routes.
@@ -16,14 +17,16 @@ import {
   REPORT_DOCUMENT_VERSION,
   coerceBlocks,
   newReportId,
+  newShareId,
   type Block,
   type ReportDocument,
+  type ReportKind,
   type ReportTheme,
 } from "./document";
 
 /** Rich-text (TipTap) policy: editorial markup only. */
 const RICHTEXT_POLICY: sanitizeHtml.IOptions = {
-  allowedTags: ["p", "br", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "h3", "h4", "blockquote", "code", "span"],
+  allowedTags: ["p", "br", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "h2", "h3", "h4", "blockquote", "code", "span"],
   allowedAttributes: { a: ["href", "target", "rel"], span: ["style"] },
   allowedStyles: { span: { color: [/^#[0-9a-f]{3,8}$/i, /^rgb\(/], "font-weight": [/^\d+$/, /^bold$/] } },
   transformTags: { a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer", target: "_blank" }) },
@@ -64,12 +67,16 @@ function sanitizeBlocks(blocks: Block[]): Block[] {
 }
 
 const reportPath = (id: string) => `pitch/reports/${id}.json`;
+const sharePath = (shareId: string) => `pitch/reports/shares/${shareId}.json`;
 const INDEX_PATH = "pitch/reports/_index.json";
+const ID_RE = /^[a-z0-9]+$/i;
 
 /** Lightweight index row so the Studio can list saved reports without reading every document. */
 export interface ReportIndexRow {
   id: string;
+  shareId?: string;
   title: string;
+  kind?: ReportKind;
   projectId?: string | null;
   published: boolean;
   updatedAt: string;
@@ -79,27 +86,60 @@ async function readIndex(): Promise<ReportIndexRow[]> {
   return (await readJson<ReportIndexRow[]>(INDEX_PATH)) ?? [];
 }
 
+/** How stale a row's "updated" time may get before an autosave refreshes it. */
+const INDEX_REFRESH_MS = 60_000;
+
 async function writeIndexRow(doc: ReportDocument): Promise<void> {
   const rows = await readIndex();
   const row: ReportIndexRow = {
     id: doc.id,
+    shareId: doc.shareId,
     title: doc.title,
+    kind: doc.kind,
     projectId: doc.projectId ?? null,
     published: doc.published,
     updatedAt: doc.updatedAt,
   };
-  const next = [row, ...rows.filter((r) => r.id !== doc.id)].slice(0, 500);
-  await writeJson(INDEX_PATH, next);
+  // The index is one shared document, so rewriting it on every autosave would let two people editing different
+  // reports overwrite each other's rows. Skip the write when only the timestamp moved, and only slightly.
+  const old = rows.find((r) => r.id === doc.id);
+  const same =
+    old && old.title === row.title && old.published === row.published && old.shareId === row.shareId && old.kind === row.kind && (old.projectId ?? null) === row.projectId;
+  if (same && Date.parse(row.updatedAt) - Date.parse(old.updatedAt) < INDEX_REFRESH_MS) return;
+  await writeJson(INDEX_PATH, [row, ...rows.filter((r) => r.id !== doc.id)].slice(0, 500));
 }
 
 export async function listReports(projectId?: string): Promise<ReportIndexRow[]> {
-  const rows = await readIndex();
+  // A row without a shareId predates drafts: those reports were marked published by default, not by anyone's choice.
+  const rows = (await readIndex()).map((r) => (r.shareId ? r : { ...r, published: false }));
   return projectId ? rows.filter((r) => r.projectId === projectId) : rows;
 }
 
+/** Write a document, its public-link pointer (once) and its index row. */
+async function persist(doc: ReportDocument): Promise<ReportDocument> {
+  const shareId = doc.shareId ?? newShareId();
+  const next: ReportDocument = { ...doc, shareId };
+  await writeJson(reportPath(next.id), next);
+  if (!doc.shareId) await writeJson(sharePath(shareId), { id: next.id });
+  await writeIndexRow(next);
+  return next;
+}
+
 export async function getReport(id: string): Promise<ReportDocument | null> {
-  if (!id || !/^[a-z0-9]+$/i.test(id)) return null;
-  return readJson<ReportDocument>(reportPath(id));
+  if (!ID_RE.test(id)) return null;
+  const doc = await readJson<ReportDocument>(reportPath(id));
+  // Reports saved before public links had their own id get one the first time they are opened. They come back as
+  // drafts, because "published" was only their default then.
+  return doc && !doc.shareId ? persist({ ...doc, published: false }) : doc;
+}
+
+/** The report behind a public link, or null when the link is unknown or the report is still a draft. */
+export async function getSharedReport(shareId: string): Promise<ReportDocument | null> {
+  if (!ID_RE.test(shareId)) return null;
+  const pointer = await readJson<{ id: string }>(sharePath(shareId));
+  if (!pointer || !ID_RE.test(pointer.id)) return null;
+  const doc = await readJson<ReportDocument>(reportPath(pointer.id));
+  return doc?.published ? doc : null;
 }
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -111,7 +151,6 @@ function coerceTheme(v: unknown): ReportTheme {
 }
 
 export interface SaveReportInput {
-  id?: string;
   title?: unknown;
   subtitle?: unknown;
   theme?: unknown;
@@ -121,47 +160,61 @@ export interface SaveReportInput {
 }
 
 /**
- * Create or update a report from untrusted client input. Everything is coerced through the
- * document-model validators; nothing from the request is trusted verbatim.
+ * Save an editor's changes to an existing report. Everything goes through the document-model validators; a field
+ * that is left out keeps its stored value. Returns null when the report doesn't exist (e.g. it was deleted).
  */
-export async function saveReport(input: SaveReportInput): Promise<ReportDocument> {
+export async function updateReport(id: string, input: SaveReportInput): Promise<ReportDocument | null> {
+  const existing = await getReport(id);
+  if (!existing) return null;
+  return persist({
+    ...existing,
+    title: str(input.title, 300) || existing.title,
+    subtitle: input.subtitle !== undefined ? str(input.subtitle, 500) || undefined : existing.subtitle,
+    theme: input.theme !== undefined ? coerceTheme(input.theme) : existing.theme,
+    blocks: input.blocks !== undefined ? sanitizeBlocks(coerceBlocks(input.blocks)) : existing.blocks,
+    projectId: input.projectId !== undefined ? str(input.projectId, 60) || null : (existing.projectId ?? null),
+    published: input.published !== undefined ? input.published === true : existing.published,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export interface NewReport {
+  title: string;
+  subtitle?: string;
+  kind: ReportKind;
+  brandKey: string;
+  blocks: Block[];
+  projectId?: string | null;
+}
+
+/** Store a new report. It starts as a draft: nothing is public until someone publishes it. */
+export async function createReport(input: NewReport): Promise<ReportDocument> {
   const now = new Date().toISOString();
-  const existingId = typeof input.id === "string" && /^[a-z0-9]+$/i.test(input.id) ? input.id : null;
-  const existing = existingId ? await getReport(existingId) : null;
-
-  const blocks: Block[] = sanitizeBlocks(coerceBlocks(input.blocks));
-  const doc: ReportDocument = {
-    id: existing?.id ?? existingId ?? newReportId(),
+  return persist({
+    id: newReportId(),
     version: REPORT_DOCUMENT_VERSION,
-    title: str(input.title, 300) || existing?.title || "Untitled report",
-    subtitle: input.subtitle !== undefined ? str(input.subtitle, 500) || undefined : existing?.subtitle,
-    theme: input.theme !== undefined ? coerceTheme(input.theme) : existing?.theme ?? coerceTheme(null),
-    blocks: blocks.length ? blocks : existing?.blocks ?? [],
-    projectId:
-      input.projectId !== undefined
-        ? str(input.projectId, 60) || null
-        : existing?.projectId ?? null,
-    published: input.published !== undefined ? Boolean(input.published) : existing?.published ?? true,
-    createdAt: existing?.createdAt ?? now,
+    kind: input.kind,
+    title: str(input.title, 300) || "Untitled report",
+    subtitle: str(input.subtitle, 500) || undefined,
+    theme: coerceTheme({ brandKey: input.brandKey }),
+    blocks: sanitizeBlocks(coerceBlocks(input.blocks)),
+    projectId: str(input.projectId, 60) || null,
+    published: false,
+    createdAt: now,
     updatedAt: now,
-  };
-
-  await writeJson(reportPath(doc.id), doc);
-  await writeIndexRow(doc);
-  return doc;
+  });
 }
 
-/** Persist a fully-formed document (used by the proposal→document converter / auto-map). */
-export async function putReport(doc: ReportDocument): Promise<ReportDocument> {
-  const next: ReportDocument = { ...doc, blocks: sanitizeBlocks(doc.blocks), updatedAt: new Date().toISOString() };
-  await writeJson(reportPath(next.id), next);
-  await writeIndexRow(next);
-  return next;
-}
-
+/** Delete a report with its public link and every dataset uploaded to it. */
 export async function deleteReport(id: string): Promise<void> {
-  if (!id || !/^[a-z0-9]+$/i.test(id)) return;
-  await deleteJson([reportPath(id)]);
+  if (!ID_RE.test(id)) return;
+  const doc = await readJson<ReportDocument>(reportPath(id));
+  const datasets = (await readJson<ReportDatasetMeta[]>(datasetIndexPath(id))) ?? [];
+  await deleteJson([
+    reportPath(id),
+    ...(doc?.shareId ? [sharePath(doc.shareId)] : []),
+    ...(datasets.length ? [datasetIndexPath(id), ...datasets.map((d) => datasetPath(id, d.id))] : []),
+  ]);
   const rows = await readIndex();
   await writeJson(INDEX_PATH, rows.filter((r) => r.id !== id));
 }
@@ -216,11 +269,11 @@ export async function saveDataset(d: ReportDataset): Promise<ReportDatasetMeta> 
 }
 
 export async function listDatasets(reportId: string): Promise<ReportDatasetMeta[]> {
-  if (!/^[a-z0-9]+$/i.test(reportId)) return [];
+  if (!ID_RE.test(reportId)) return [];
   return (await readJson<ReportDatasetMeta[]>(datasetIndexPath(reportId))) ?? [];
 }
 
 export async function getDataset(reportId: string, datasetId: string): Promise<ReportDataset | null> {
-  if (!/^[a-z0-9]+$/i.test(reportId) || !/^[a-z0-9]+$/i.test(datasetId)) return null;
+  if (!ID_RE.test(reportId) || !ID_RE.test(datasetId)) return null;
   return readJson<ReportDataset>(datasetPath(reportId, datasetId));
 }

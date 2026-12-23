@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReportDocument } from "@/lib/report-builder/document";
+import { api } from "@/components/report-builder/api";
 import { Btn, Field, TextArea, TextInput } from "@/components/report-builder/ui";
 
 /** Mirror of the server's ReportDatasetMeta contract (kept local so no server module is imported). */
@@ -29,10 +30,13 @@ const ANTHROPIC_KEY = "abm.anthropicApiKey";
 
 export function DataPanel({
   reportId,
+  saveFirst,
   onReplaceDoc,
   pushToast,
 }: {
   reportId: string;
+  /** Saves pending edits; auto-map works on the stored report, so anything unsaved would be lost. */
+  saveFirst: () => Promise<boolean>;
   onReplaceDoc: (doc: ReportDocument) => void;
   pushToast: (msg: string, kind?: "ok" | "err") => void;
 }) {
@@ -67,12 +71,7 @@ export function DataPanel({
   };
 
   // Pure fetch (no setState) so it can be awaited from both the load effect and the refresh handler.
-  const fetchDatasets = useCallback(async (): Promise<DatasetMeta[]> => {
-    const res = await fetch(`/api/reports/${reportId}/data`);
-    if (!res.ok) throw new Error(`Failed to load datasets (${res.status})`);
-    const rows = (await res.json()) as DatasetMeta[];
-    return Array.isArray(rows) ? rows : [];
-  }, [reportId]);
+  const fetchDatasets = useCallback(() => api<DatasetMeta[]>(`/api/reports/${reportId}/data`), [reportId]);
 
   const loadDatasets = useCallback(async () => {
     setLoading(true);
@@ -110,15 +109,7 @@ export function DataPanel({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/reports/${reportId}/data`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(text || `Upload failed (${res.status})`);
-      }
+      await api(`/api/reports/${reportId}/data`, "POST", body);
       await loadDatasets();
       pushToast(`${label} added.`, "ok");
     } catch (e) {
@@ -159,20 +150,12 @@ export function DataPanel({
     setSummary(null);
     setError(null);
     try {
-      const res = await fetch(`/api/reports/${reportId}/automap`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          datasetId,
-          instructions: instructions.trim() || undefined,
-          apiKey: apiKey.trim() || undefined,
-        }),
+      if (!(await saveFirst())) throw new Error("Your latest edits couldn't be saved, so nothing was mapped. Try again.");
+      const data = await api<{ report: ReportDocument; summary: string }>(`/api/reports/${reportId}/automap`, "POST", {
+        datasetId,
+        instructions: instructions.trim() || undefined,
+        apiKey: apiKey.trim() || undefined,
       });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(text || `Auto-map failed (${res.status})`);
-      }
-      const data = (await res.json()) as { report: ReportDocument; summary: string };
       onReplaceDoc(data.report);
       setSummary(data.summary || "Report updated.");
       pushToast("Claude mapped the dataset into the report.", "ok");
@@ -191,7 +174,7 @@ export function DataPanel({
         <h3 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
           Add data
         </h3>
-        <Field label="Upload CSV" hint="The file is read in your browser and sent as raw CSV text.">
+        <Field label="Upload CSV" hint="A Semrush, DataForSEO or Screaming Frog export works.">
           <div className="flex flex-col gap-1.5">
             <TextInput value={csvName} onChange={setCsvName} placeholder="Dataset name (optional)" />
             <input
@@ -205,7 +188,7 @@ export function DataPanel({
             />
           </div>
         </Field>
-        <Field label="Google Sheet URL" hint="Paste a published / shared sheet link.">
+        <Field label="Google Sheet URL" hint="The sheet must be shared as “Anyone with the link” or published to the web.">
           <div className="flex items-end gap-1.5">
             <div className="flex-1">
               <TextInput value={sheetUrl} onChange={setSheetUrl} placeholder="https://docs.google.com/spreadsheets/…" />
@@ -227,7 +210,7 @@ export function DataPanel({
           </Btn>
         </div>
 
-        <Field label="Anthropic API key (optional)" hint="Stored in this browser only; used for auto-mapping.">
+        <Field label="Claude API key" hint="Kept in this browser. Leave empty to use the server's key.">
           <TextInput value={apiKey} onChange={persistKey} type="password" placeholder="sk-ant-…" />
         </Field>
         <Field label="Mapping instructions (optional)">

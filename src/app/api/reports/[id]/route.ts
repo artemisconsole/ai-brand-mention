@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getReport, saveReport, deleteReport, type SaveReportInput } from "@/lib/report-builder/storage";
+import { deleteReport, getReport, updateReport, type SaveReportInput } from "@/lib/report-builder/storage";
 
 /** A single Report Studio document: GET load, PUT save, DELETE remove. */
 export const runtime = "nodejs";
@@ -19,7 +19,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-  const doc = await saveReport({ ...body, id });
+  const doc = await updateReport(id, body);
+  if (!doc) return Response.json({ error: "This report no longer exists." }, { status: 404 });
   return Response.json(doc);
 }
 
