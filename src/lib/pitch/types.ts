@@ -30,6 +30,12 @@ export interface PitchDetail {
   agency: Agency;
   profile: PitchProfile;
   report: PitchReportData | null;
+  /** Shown instead of the run's date. */
+  dateLabel?: string;
+  /** Written by a person in an imported file; whatever is absent the report writes from the numbers. */
+  prose?: { summary?: string; takeaway?: string; methodology?: string };
+  /** Where added data came from, e.g. "Semrush Organic Positions, 12 Dec 2026". */
+  sources?: { keywordMatrix?: string; trafficAndTopics?: string };
   techAudit?: TechAudit | null;
   /** Legacy SerpApi row-per-site rankings (kept for backward compatibility with older saved runs). */
   keywordRankings?: KeywordRankings | null;
@@ -120,7 +126,8 @@ export interface KeywordMatrixCompetitor {
 }
 export interface KeywordMatrixRow {
   keyword: string;
-  volume: number;
+  /** Searches a month; null when only the positions are known. */
+  volume: number | null;
   intent: BuyerIntent;
   /** competitor.id → rank (1..depth) or null when outside the tracked depth. */
   ranks: Record<string, number | null>;
@@ -141,13 +148,14 @@ export interface KeywordMatrix {
 }
 
 export interface TrafficBaseline {
-  brandedSharePct: number;
-  nonBrandedSharePct: number;
-  monthlyTrafficTotal: number;
-  monthlyTrafficNonBrand: number;
-  totalKeywordsRanked: number;
-  keywordsInTop10: number;
-  totalAddressableDemand: number;
+  // null = not measured
+  brandedSharePct: number | null;
+  nonBrandedSharePct: number | null;
+  monthlyTrafficTotal: number | null;
+  monthlyTrafficNonBrand: number | null;
+  totalKeywordsRanked: number | null;
+  keywordsInTop10: number | null;
+  totalAddressableDemand: number | null;
 }
 export interface MarketBenchmarkRow {
   name: string;
@@ -157,6 +165,8 @@ export interface MarketBenchmarkRow {
   isBenchmarkAvg?: boolean;
   brandedTraffic: number;
   nonBrandedTraffic: number;
+  /** Only the total is known: it sits in nonBrandedTraffic. */
+  unsplit?: boolean;
 }
 export type TopicPriority = "P1 · Core" | "P1 · High AOV" | "P2 · Growth" | "P3 · Expand";
 export interface TopicSampleKeyword {
@@ -166,6 +176,7 @@ export interface TopicSampleKeyword {
 export interface TopicCluster {
   priority: TopicPriority;
   topic: string;
+  shortLabel?: string;
   hubPath: string;
   keywordCount: number;
   monthlyVolume: number;

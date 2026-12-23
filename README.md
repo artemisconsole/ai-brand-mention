@@ -43,24 +43,49 @@ and PowerPoint has editable native charts and tables split across slides.
 
 ## Proposal pitching and the Studio
 
-Create a project from a prospect's website, run it, and every run in its history gives you:
+`/proposal-pitching` runs a prospect's buyer prompts on ChatGPT and Google AI Overview and turns the result into a
+report in the Heads On Pillows or Artemis Digital design:
 
-- **GEO snapshot** - how often ChatGPT and Google AI Overview name the brand, against its competitors. Only measured
-  AI answers.
-- **Full proposal** - the SEO & GEO growth proposal, in two layouts.
-- **Edit in Studio** - either one as an editable report.
+- **GEO snapshot** - AI visibility only.
+- **Proposal · 4-Act** and **Proposal · Thematic** - the SEO & GEO growth proposal, in two layouts.
 
-The **Studio** tab lists every editable report. There you can drag, add and edit blocks, fill them from a CSV or Google
-Sheet with Claude, and publish a link or embed code for the client. A report starts as a draft. The client link
-(`/r/<shareId>`) only shows the report; the editor uses a different id, so a client can't change or delete it.
+**Edit in Studio** (or "Edit text" on an open report) makes an editable copy. Click any text to change it, switch
+template or brand, correct the client's details, untick names that aren't competitors, then send the client link or a
+PDF. A report is a draft until its client link is turned on. The link's id never gives away the editor's.
 
-Every number in a Studio report has a source printed under it. A section with no data is an empty block that says what
-to add, and clients don't see it. Figures from the traffic estimate are labelled as an AI estimate.
+### Semrush data
 
-**Two editions.** [`seo-pitching`](https://github.com/talabadao/seo-pitching) runs the same pitch inside Claude Code. It
-ends with `proposal-data.json` (or `geo.json`), which **Studio > Import from Claude Code** opens here. The format is
-`schema/proposal-data.schema.json` in that repo, read by `src/lib/report-builder/fromFile.ts`. The forecast formula in
-`src/lib/pitch/forecast.ts` must stay identical to its `scripts/forecast.mjs`.
+A project's page and the Studio's **Data** tab take Semrush exports as CSV (also Search Console, a pasted table or a
+shared Google Sheet):
+
+| Export | Fills |
+| --- | --- |
+| Organic Positions for the client | organic traffic, and the forecast once there is search demand |
+| Organic Positions for each competitor | traffic comparison, rankings table |
+| Keyword Gap | rankings table |
+| Any keyword list with volumes | topics and search demand |
+
+**Fill with Claude** sends the keywords (at most the 600 most searched) to Claude, which picks the relevant ones and
+groups them. It answers with ids only; every total is added up from the files in `src/lib/pitch/semrush/compute.ts`. It
+uses the Claude key from Settings, or `ANTHROPIC_API_KEY` on the server.
+
+A section without data is left out for the client, and the Studio shows what it needs. With an OpenAI key a run also
+estimates traffic and search demand; the report labels those as AI estimates until Semrush data replaces them. The
+forecast starts from non-brand visits, because the search demand it adds is non-brand too. Its formula is in
+`src/lib/pitch/forecast.ts`; `scripts/forecast.mjs` in the Claude Code edition uses the same one.
+
+### Adding a proposal template
+
+1. Write a renderer next to `src/components/pitch/proposal/renderProposalV1.ts`. Build it from the cards in `parts.ts`,
+   and write text with `c.t(key, text)` (shared with other templates) or `c.own(key, text)` (this template only), which
+   makes it editable.
+2. List it in `src/lib/pitch/templates.ts` and in `ReportView.tsx`.
+
+### The Claude Code edition
+
+[seo-pitching](https://github.com/talabadao/seo-pitching) is the same work as a Claude Code plugin. It ends with
+`proposal-data.json` (or `geo.json`), which **Studio > Import from Claude Code** opens here. The format is
+`schema/proposal-data.schema.json` in that repo, read by `src/lib/report-builder/importFile.ts`.
 
 ## Google Maps Reviews tab
 

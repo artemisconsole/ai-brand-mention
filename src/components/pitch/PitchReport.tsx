@@ -1,37 +1,21 @@
 "use client";
 
-// The one-page GEO pitch (docs/seo-console-v2/PITCHING.md): the same report in the app and on its public link, in the
-// agency's colours and Figtree, with the agency's logo, each site's and engine's favicon, and charts that draw
-// themselves the first time they scroll into view. It prints to A4 (the "Download PDF" button opens the browser's
-// Save as PDF), where every chart is shown complete.
+// The GEO visibility snapshot: measured AI answers only, in the agency's colours and Figtree, with charts that draw
+// themselves the first time they scroll into view. It prints to A4 with every chart complete. Wording a person may
+// want to change sits in <T>, so the Studio can edit it.
 
 import { useId, useState, type CSSProperties, type ReactNode } from "react";
-import type { PitchDetail, KeywordRankings } from "@/lib/pitch/types";
+import type { PitchDetail } from "@/lib/pitch/types";
 import type { BrandScore, Gap } from "@/lib/pitch/metrics";
+import { reportDate, reportMarket } from "@/lib/pitch/reportText";
 import { ENGINE_LABEL, type Engine } from "@/lib/pitch/shared";
 import { THEMES, type PitchTheme } from "@/lib/pitch/themes";
 import { pct, summarySentences } from "@/lib/pitch/summary";
+import type { TextEdits } from "@/lib/pitch/textEdits";
+import { CompetitorRankingSection } from "./CompetitorRankingSection";
+import { T, TextProvider } from "./EditableText";
 import { figtree } from "./figtree";
-import { ProposalCoverPage, ProposalThankYouPage } from "./ProposalPages";
 import { Bar, BrandMark, Card, EngineMark, niceMax, v } from "./primitives";
-import {
-  CompetitorRankingSection,
-  KeywordMatrixSection,
-  TrafficTopicsSection,
-  TrafficForecastSection,
-  TechnicalAuditSection,
-  ExecutiveBriefSection,
-  ActStepper,
-  PartOpenerBanner,
-  WorkstreamTimelineSection,
-  type BriefKpi,
-} from "./sections";
-import { buildProposalPlan } from "@/lib/pitch/proposalPlan";
-
-/** "geo" is the one-page GEO visibility snapshot: measured AI answers only, no SEO, forecast or audit sections. */
-export type ReportLayout = "geo" | "v1" | "v2";
-
-const dateOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 function colourMap(brands: BrandScore[], theme: PitchTheme): Map<string, string> {
   const m = new Map<string, string>();
@@ -255,223 +239,29 @@ function AgencyLogo({ theme }: { theme: PitchTheme }) {
   return <img src="/brand/heads-on-pillows-wordmark-white.png" alt="Heads On Pillows" width={102} height={44} style={{ height: 44, width: "auto" }} />;
 }
 
-/** Google organic (SEO) keyword ranking leaderboard, alongside the GEO visibility. */
-function KeywordRankingsSection({ rankings, colours, theme }: { rankings: KeywordRankings; colours: Map<string, string>; theme: PitchTheme }) {
-  const n = rankings.keywords.length;
-  const pos = (p: number | null) => (p == null ? <span className="text-[var(--pr-muted)]">–</span> : `#${p}`);
-  return (
-    <>
-      <h2 className="text-lg font-semibold">Keyword rankings (Google SEO)</h2>
-      <Card
-        title="Who ranks for the service keywords"
-        note={`Google organic ranking across ${n} buyer keyword${n === 1 ? "" : "s"} (top ${rankings.depth} results scanned): ${rankings.keywords.slice(0, 6).map((k) => `“${k}”`).join(", ")}${rankings.keywords.length > 6 ? "…" : ""}.`}
-      >
-        <table className="w-full text-[13px]">
-          <thead>
-            <tr className="text-left text-xs text-[var(--pr-muted)]">
-              <th className="w-8 pb-2 font-medium">#</th>
-              <th className="pb-2 font-medium">Site</th>
-              <th className="pb-2 text-right font-medium">Keywords</th>
-              <th className="pb-2 text-right font-medium">Top 10</th>
-              <th className="pb-2 text-right font-medium">Best</th>
-              <th className="pb-2 pl-3 text-right font-medium">Avg pos</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rankings.rows.map((r, i) => (
-              <tr key={r.domain} className={`border-t border-[var(--pr-line)] ${r.isTarget ? "bg-[var(--pr-soft)] font-semibold" : ""}`}>
-                <td className="py-3.5 tabular-nums text-[var(--pr-muted)]">{i + 1}</td>
-                <td className="py-3.5">
-                  <span className="flex items-center gap-2">
-                    <BrandMark name={r.name} domain={r.domain} colour={colours.get(r.name) ?? theme.other} />
-                    <span className="truncate">{r.name}</span>
-                    {r.isTarget ? (
-                      <span className="rounded-full bg-[var(--pr-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">You</span>
-                    ) : r.isCompetitor ? (
-                      <span className="rounded-full border border-[var(--pr-line)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-muted)]">Competitor</span>
-                    ) : null}
-                  </span>
-                </td>
-                <td className="py-3.5 text-right tabular-nums">
-                  {r.keywordsRanked}/{n}
-                </td>
-                <td className="py-3.5 text-right tabular-nums">{r.top10 || <span className="text-[var(--pr-muted)]">–</span>}</td>
-                <td className="py-3.5 text-right tabular-nums" style={r.bestPosition != null && r.bestPosition <= 3 ? { color: theme.you } : undefined}>
-                  {pos(r.bestPosition)}
-                </td>
-                <td className="py-3.5 pl-3 text-right tabular-nums">{r.avgPosition != null ? r.avgPosition : <span className="text-[var(--pr-muted)]">–</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-    </>
-  );
-}
-
-export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDetail; actions?: ReactNode; layout?: ReportLayout }) {
+export function PitchReport({ pitch, actions, edits = {}, editable = false }: { pitch: PitchDetail; actions?: ReactNode; edits?: TextEdits; editable?: boolean }) {
   const report = pitch.report;
   if (!report) return null;
   const theme = THEMES[pitch.agency];
   const m = report.metrics;
   const colours = colourMap(m.brands, theme);
-  const date = dateOf(report.finishedAt);
-  const countries = (pitch.profile.countries ?? [pitch.profile.market.location]).join(", ");
-  // V2 4-Act proposal plan: use the explicit one if provided, else derive it deterministically from the facts.
-  const plan = layout === "v2" ? (pitch.proposalPlan ?? buildProposalPlan(pitch)) : pitch.proposalPlan ?? null;
-  const coverSubheadline =
-    plan?.subheadline ||
-    pitch.proposalPlan?.subheadline ||
-    `A plan to grow ${pitch.brandName}'s visibility across organic search (SEO) and AI search (GEO), and turn that demand into enquiries.`;
-
-  // V2 executive-brief KPI strip + "why act now", all derived from the computed facts.
-  const fc = pitch.forecast;
-  const fcM12 = fc?.months[fc.months.length - 1];
-  const demand = pitch.trafficAndTopics?.baseline.totalAddressableDemand ?? 0;
-  const briefKpis: BriefKpi[] = [
-    { value: pct(m.target.visibility), label: "AI search visibility" },
-    { value: demand ? `${Math.round(demand).toLocaleString("en-US")}` : "—", label: "Untapped searches/mo" },
-    { value: fcM12 ? `${Math.round(fcM12.organic + fcM12.aiSearch).toLocaleString("en-US")}` : "—", label: "Projected visits/mo (M12)" },
-    { value: fc ? `~${fc.commercialImpact.month12Enquiries}` : "—", label: "Enquiries/mo (M12)" },
-  ];
-  const leaderName = m.brands[0]?.isTarget ? null : m.brands[0]?.name;
-  const whyActNow = `${leaderName ? `${leaderName} and other competitors are already named by the AI engines and rank for the buyer keywords you don't. ` : ""}Every month without the technical fixes, topic hubs and AI-citation work is non-brand demand compounding to them, not ${pitch.brandName}. Starting now captures it while the AI-search landscape is still forming.`;
+  const date = reportDate(pitch);
+  const market = reportMarket(pitch);
   const top = m.brands.slice(0, 6);
   const chartRows = top.some((b) => b.isTarget) ? top : [...top.slice(0, 5), m.target];
   const engineRows = (chartRows.length > 5 ? [...chartRows.filter((b) => !b.isTarget).slice(0, 4), m.target] : chartRows).sort((a, b) => b.mentions - a.mentions);
-  const others = m.brands.filter((b) => !chartRows.includes(b)).reduce((a, b) => a + b.shareOfVoice, 0);
+  const others = Math.max(0, 1 - chartRows.reduce((a, b) => a + b.shareOfVoice, 0));
   const slices = [
     ...chartRows.map((b) => ({ name: b.name, value: b.shareOfVoice, colour: colours.get(b.name)!, domain: b.domain as string | null | undefined, favicon: b.favicon as string | null | undefined })),
-    ...(others > 0 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined, favicon: undefined }] : []),
+    ...(others > 0.0005 && others < 1 ? [{ name: "Others", value: others, colour: theme.other, domain: undefined, favicon: undefined }] : []),
   ];
   const table = m.brands.slice(0, 10);
   if (!table.some((b) => b.isTarget)) table.push(m.target);
-  // Shared content blocks, used by both the V1 continuous layout and the V2 4-Act layout.
-  const summaryInsight = (
-    <>
-      <p className="whitespace-pre-line text-[15px] leading-relaxed">{report.summary || summarySentences(m, countries, date)}</p>
-      {report.insight.insight && (
-        <div className="mt-4 flex gap-3 rounded-xl bg-[var(--pr-soft)] p-4 text-[14px] leading-relaxed">
-          <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0" fill="none" stroke={theme.you} strokeWidth="1.6" aria-hidden>
-            <path d="M7.5 15h5M8 17.5h4M10 2.5a5.5 5.5 0 0 0-3.2 10c.5.4.7.9.7 1.5h5c0-.6.2-1.1.7-1.5A5.5 5.5 0 0 0 10 2.5z" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <p>{report.insight.insight}</p>
-        </div>
-      )}
-    </>
-  );
-  const geoSnapshot = (
-    <>
-      <Card title="Visibility score" note="Share of AI answers that name each brand.">
-        <p className="-mt-1 mb-4 text-[32px] font-semibold tabular-nums tracking-[-0.01em]">{pct(m.target.visibility)}</p>
-        <VisibilityBars rows={chartRows} colours={colours} />
-      </Card>
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card title="Share of voice" note="Each brand's share of all brand mentions in the answers.">
-          <div className="flex flex-wrap items-center gap-5">
-            <Donut slices={slices} centre={pct(m.target.shareOfVoice)} label="Share of voice" />
-            <ul className="min-w-0 flex-1 space-y-2 text-[13px]">
-              {slices.map((s) => (
-                <li key={s.name} className="flex items-center gap-2">
-                  <span className="pr-ink inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.colour }} />
-                  {s.domain !== undefined && <BrandMark name={s.name} domain={s.domain} favicon={s.favicon} colour={s.colour} size={16} />}
-                  <span className={`min-w-0 flex-1 truncate ${s.name === m.target.name ? "font-semibold" : ""}`}>{s.name}</span>
-                  <span className="tabular-nums">{pct(s.value)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Card>
-        <Card title="Visibility by engine" note="Share of each engine's answers that name the brand.">
-          <EngineBars rows={engineRows} theme={theme} answered={m.answered} colours={colours} />
-        </Card>
-      </div>
-    </>
-  );
-  const promptGaps =
-    m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0 ? (
-      <>
-        <h2 className="text-lg font-semibold">Prompt and model gaps</h2>
-        <PromptTable pitch={pitch} gaps={m.gaps} all={m.allPrompts ?? null} colours={colours} theme={theme} />
-      </>
-    ) : null;
-  const oppsSources = (
-    <div className="grid gap-6 md:grid-cols-2">
-      {report.insight.opportunities.length > 0 && (
-        <Card title="Opportunities">
-          <ol className="space-y-3 text-[13px] leading-relaxed">
-            {report.insight.opportunities.map((o, i) => (
-              <li key={i} className="flex gap-3">
-                <span className="pr-ink flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={{ background: theme.you, color: theme.onYou }}>
-                  {i + 1}
-                </span>
-                <span>{o}</span>
-              </li>
-            ))}
-          </ol>
-        </Card>
-      )}
-      {report.topSources.length > 0 && (
-        <Card title="Where AI gets its answers" note="Sites cited most often across the answers.">
-          <ul className="space-y-2 text-[13px]">
-            {report.topSources.map((s) => (
-              <li key={s.domain} className="flex items-center gap-2">
-                <BrandMark name={s.domain} domain={s.domain} colour={theme.other} size={18} />
-                <span className="min-w-0 flex-1 truncate">{s.domain}</span>
-                <span className="tabular-nums text-[var(--pr-muted)]">{s.count} answers</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </div>
-  );
-  const keywordMatrixBlock = pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null;
-  const keywordRankingsBlock = pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} /> : null;
-  const trafficTopicsBlock = pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null;
-  const forecastBlock = pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null;
-  const techAuditBlock = pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null;
-  const competitorRankingBlock = <CompetitorRankingSection brands={table} target={m.target} colours={colours} answered={m.answered} theme={theme} />;
-
-  // V2 4-Act proposal body (built only when a plan is available, i.e. in the V2 layout).
-  const v2Body = plan ? (
-    <>
-      <div>
-        <ExecutiveBriefSection plan={plan} kpis={briefKpis} whyActNow={whyActNow} theme={theme} />
-      </div>
-
-      <div className="pr-actbreak space-y-6">
-        <ActStepper chapters={plan.chapters} active={1} theme={theme} />
-        <PartOpenerBanner num="01" title="Audit & Overview" tagline="Here’s where you are" theme={theme} />
-        <div className="pr-keep">{summaryInsight}</div>
-        {geoSnapshot}
-        {competitorRankingBlock}
-        {techAuditBlock}
-      </div>
-
-      <div className="pr-actbreak space-y-6">
-        <ActStepper chapters={plan.chapters} active={2} theme={theme} />
-        <PartOpenerBanner num="02" title="Opportunities & Gaps" tagline="What we can help you do" theme={theme} />
-        {keywordMatrixBlock}
-        {keywordRankingsBlock}
-        {promptGaps}
-        {oppsSources}
-        {trafficTopicsBlock}
-      </div>
-
-      <div className="pr-actbreak space-y-6">
-        <ActStepper chapters={plan.chapters} active={3} theme={theme} />
-        <PartOpenerBanner num="03" title="Projected Results" tagline="What success looks like" theme={theme} />
-        {forecastBlock ?? <p className="text-[13px] text-[var(--pr-muted)]">A traffic baseline is needed to generate the 12-month forecast.</p>}
-      </div>
-
-      <div className="pr-actbreak space-y-6">
-        <ActStepper chapters={plan.chapters} active={4} theme={theme} />
-        <PartOpenerBanner num="04" title="Action Timeline" tagline="How we deliver together" theme={theme} />
-        {plan.workstreamTimeline ? <WorkstreamTimelineSection timeline={plan.workstreamTimeline} theme={theme} /> : null}
-      </div>
-    </>
-  ) : null;
+  const google = m.answered.google_ai > 0;
+  const failed = m.failed.chatgpt + m.failed.google_ai;
+  const method =
+    pitch.prose?.methodology ??
+    `${m.prompts} unbranded buyer prompts were each asked once on ChatGPT${google ? " and on Google AI Overview" : ""}${market ? ` from ${market}` : ""} on ${date}. ChatGPT answered ${m.answered.chatgpt} prompts${google ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}${failed > 0 ? `; ${failed} answers couldn't be fetched and are left out` : ""}. Visibility is the share of answers that name a brand; share of voice is a brand's share of all brand mentions. AI answers change from one asking to the next, so this is a snapshot, not a ranking.`;
 
   const style = {
     "--pr-you": theme.you,
@@ -486,6 +276,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
   } as CSSProperties;
 
   return (
+    <TextProvider edits={edits} editable={editable}>
     <div className={`${figtree.variable} pr-root`} style={style}>
       <style>{`
         .pr-root { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -518,27 +309,9 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
           .pr-root h2 { break-after: avoid; }
           .pr-grow { transform: none !important; transition: none !important; }
           .pr-sweep { stroke-dashoffset: 0 !important; transition: none !important; }
-          /* Full-bleed brand pages: cancel the root's 10mm side padding, fill the A4 page, no card chrome. */
-          .pr-page { margin: 0 -10mm !important; max-width: none !important; border-radius: 0 !important; aspect-ratio: auto !important;
-                     height: 296mm; box-sizing: border-box; padding: 22mm 20mm !important; overflow: hidden;
-                     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          .pr-cover { break-after: page; }
-          .pr-thankyou { break-before: page; }
-          /* V2: each act (Part 01-04) starts on a fresh A4 page. */
-          .pr-actbreak { break-before: page; }
         }
       `}</style>
       {actions && <div className="pr-noprint mx-auto flex max-w-[880px] flex-wrap items-center justify-end gap-2 px-4 pt-4">{actions}</div>}
-      {layout === "geo" ? null : <ProposalCoverPage
-        theme={theme}
-        logo={<AgencyLogo theme={theme} />}
-        clientName={pitch.brandName}
-        clientDomain={pitch.domain}
-        market={countries}
-        industry={pitch.profile.category}
-        subheadline={coverSubheadline}
-        date={date}
-      />}
       <table className="pr-frame">
         <thead aria-hidden>
           <tr>
@@ -554,47 +327,53 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
           <tr>
             <td>
             <article className="pr-sheet mx-auto my-4 max-w-[880px] overflow-hidden rounded-2xl bg-[var(--pr-paper)] shadow-[0_1px_2px_rgba(0,0,0,.05)]">
-              <header className={`pr-ink flex items-center justify-between gap-4 px-8 py-4`} style={{ background: theme.band, color: theme.onBand }}>
+              <header className="pr-ink flex items-center justify-between gap-4 px-8 py-4" style={{ background: theme.band, color: theme.onBand }}>
                 <AgencyLogo theme={theme} />
                 <span className="text-right text-xs leading-snug opacity-90">
-                  {layout === "v2" ? "SEO & GEO Growth Proposal" : "AI visibility snapshot"}
+                  <T k="geo.banner">AI visibility snapshot</T>
                   <br />
                   {date}
                 </span>
               </header>
 
               <div className="space-y-6 px-8 py-7">
-                {layout === "v2" ? v2Body : (
-                <>
                 <div className="pr-keep">
-                  <p className="text-sm font-semibold text-[var(--pr-you)]">Executive AI visibility</p>
+                  <p className="text-sm font-semibold text-[var(--pr-you)]">
+                    <T k="geo.kicker">Executive AI visibility</T>
+                  </p>
                   <h1 className="mt-1 flex items-center gap-3 text-[28px] font-bold leading-tight tracking-[-0.01em]">
                     <BrandMark name={pitch.brandName} domain={pitch.domain} favicon={m.target.favicon} colour={theme.you} size={32} />
-                    <span>{pitch.brandName}: GEO visibility snapshot</span>
+                    <span>
+                      {pitch.brandName}: <T k="geo.title">GEO visibility snapshot</T>
+                    </span>
                   </h1>
-                  <p className="mt-1 text-xs text-[var(--pr-muted)]">
-                    {[pitch.domain, countries, pitch.profile.category].filter(Boolean).join(" · ")}
-                  </p>
+                  <p className="mt-1 text-xs text-[var(--pr-muted)]">{[pitch.domain, market, pitch.profile.category].filter(Boolean).join(" · ")}</p>
                   <hr className="my-4 border-[var(--pr-line)]" />
-                  <p className="whitespace-pre-line text-[15px] leading-relaxed">{report.summary || summarySentences(m, countries, date)}</p>
+                  <p className="text-[15px] leading-relaxed">
+                    <T k="summary">{pitch.prose?.summary || report.summary || summarySentences(m, market, date)}</T>
+                  </p>
                   {report.insight.insight && (
                     <div className="mt-4 flex gap-3 rounded-xl bg-[var(--pr-soft)] p-4 text-[14px] leading-relaxed">
                       <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0" fill="none" stroke={theme.you} strokeWidth="1.6" aria-hidden>
                         <path d="M7.5 15h5M8 17.5h4M10 2.5a5.5 5.5 0 0 0-3.2 10c.5.4.7.9.7 1.5h5c0-.6.2-1.1.7-1.5A5.5 5.5 0 0 0 10 2.5z" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
-                      <p>{report.insight.insight}</p>
+                      <p>
+                        <T k="geo.insight">{report.insight.insight}</T>
+                      </p>
                     </div>
                   )}
                 </div>
 
-                <h2 className="text-lg font-semibold">Executive snapshot</h2>
-                <Card title="Visibility score" note="Share of AI answers that name each brand.">
+                <h2 className="text-lg font-semibold">
+                  <T k="geo.snapshot.heading">Executive snapshot</T>
+                </h2>
+                <Card title={<T k="geo.visibility.title">Visibility score</T>} note={<T k="geo.visibility.note">Share of AI answers that name each brand.</T>}>
                   <p className="-mt-1 mb-4 text-[32px] font-semibold tabular-nums tracking-[-0.01em]">{pct(m.target.visibility)}</p>
                   <VisibilityBars rows={chartRows} colours={colours} />
                 </Card>
 
                 <div className="grid gap-6 md:grid-cols-2">
-                  <Card title="Share of voice" note="Each brand's share of all brand mentions in the answers.">
+                  <Card title={<T k="geo.sov.title">Share of voice</T>} note={<T k="geo.sov.note">Each brand&apos;s share of all brand mentions in the answers.</T>}>
                     <div className="flex flex-wrap items-center gap-5">
                       <Donut slices={slices} centre={pct(m.target.shareOfVoice)} label="Share of voice" />
                       <ul className="min-w-0 flex-1 space-y-2 text-[13px]">
@@ -609,43 +388,41 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
                       </ul>
                     </div>
                   </Card>
-                  <Card title="Visibility by engine" note="Share of each engine's answers that name the brand.">
+                  <Card title={<T k="geo.engines.title">Visibility by engine</T>} note={<T k="geo.engines.note">Share of each engine&apos;s answers that name the brand.</T>}>
                     <EngineBars rows={engineRows} theme={theme} answered={m.answered} colours={colours} />
                   </Card>
                 </div>
 
-                <CompetitorRankingSection brands={table} target={m.target} colours={colours} answered={m.answered} theme={theme} />
-
-                {layout !== "geo" && pitch.keywordRankings && pitch.keywordRankings.rows.length > 0 ? (
-                  <KeywordRankingsSection rankings={pitch.keywordRankings} colours={colours} theme={theme} />
-                ) : null}
-
-                {layout !== "geo" && pitch.keywordMatrix && pitch.keywordMatrix.rows.length > 0 ? <KeywordMatrixSection matrix={pitch.keywordMatrix} theme={theme} /> : null}
+                <CompetitorRankingSection brands={table} target={m.target} rank={m.targetRank} colours={colours} answered={m.answered} theme={theme} />
 
                 {(m.gaps.length > 0 || (m.allPrompts?.length ?? 0) > 0) && (
                   <>
-                    <h2 className="text-lg font-semibold">Prompt and model gaps</h2>
+                    <h2 className="text-lg font-semibold">
+                      <T k="geo.prompts.heading">Prompt and model gaps</T>
+                    </h2>
                     <PromptTable pitch={pitch} gaps={m.gaps} all={m.allPrompts ?? null} colours={colours} theme={theme} />
                   </>
                 )}
 
                 <div className="grid gap-6 md:grid-cols-2">
                   {report.insight.opportunities.length > 0 && (
-                    <Card title="Opportunities">
+                    <Card title={<T k="geo.opps.title">Opportunities</T>}>
                       <ol className="space-y-3 text-[13px] leading-relaxed">
                         {report.insight.opportunities.map((o, i) => (
                           <li key={i} className="flex gap-3">
                             <span className="pr-ink flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold" style={{ background: theme.you, color: theme.onYou }}>
                               {i + 1}
                             </span>
-                            <span>{o}</span>
+                            <span>
+                              <T k={`geo.opp.${i + 1}`}>{o}</T>
+                            </span>
                           </li>
                         ))}
                       </ol>
                     </Card>
                   )}
                   {report.topSources.length > 0 && (
-                    <Card title="Where AI gets its answers" note="Sites cited most often across the answers.">
+                    <Card title={<T k="geo.sources.title">Where AI gets its answers</T>} note={<T k="geo.sources.note">Sites cited most often across the answers.</T>}>
                       <ul className="space-y-2 text-[13px]">
                         {report.topSources.map((s) => (
                           <li key={s.domain} className="flex items-center gap-2">
@@ -659,22 +436,9 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
                   )}
                 </div>
 
-                {layout !== "geo" && pitch.trafficAndTopics ? <TrafficTopicsSection data={pitch.trafficAndTopics} theme={theme} /> : null}
-
-                {layout !== "geo" && pitch.forecast ? <TrafficForecastSection forecast={pitch.forecast} theme={theme} /> : null}
-
-                {layout !== "geo" && pitch.techAudit && pitch.techAudit.checks.length > 0 ? <TechnicalAuditSection audit={pitch.techAudit} theme={theme} /> : null}
-                </>
-                )}
-
                 <footer className="pr-keep border-t border-[var(--pr-line)] pt-4 text-[11px] leading-relaxed text-[var(--pr-muted)]">
                   <p>
-                    <strong className="font-semibold text-[var(--pr-ink)]">How this was measured.</strong> {m.prompts} unbranded buyer prompts were each asked once
-                    {m.answered.google_ai > 0 ? " on ChatGPT and on Google AI Overview" : " on ChatGPT"}{countries ? ` from ${countries}` : ""} ({(pitch.profile.languages ?? [pitch.profile.market.language]).join(", ")}) on {date}. ChatGPT
-                    answered {m.answered.chatgpt} prompts{m.answered.google_ai > 0 ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}
-                    {m.failed.chatgpt + m.failed.google_ai > 0 ? `; ${m.failed.chatgpt + m.failed.google_ai} answers couldn't be fetched and are left out` : ""}. Visibility is the
-                    share of answers that name a brand; share of voice is a brand&apos;s share of all brand mentions. AI answers change from one asking to the next, so
-                    this is a snapshot, not a ranking.
+                    <strong className="font-semibold text-[var(--pr-ink)]">How this was measured.</strong> <T k="geo.method">{method}</T>
                   </p>
                   <p className="mt-6 flex items-center gap-1.5 whitespace-nowrap">
                     Data backed by
@@ -691,7 +455,7 @@ export function PitchReport({ pitch, actions, layout = "v1" }: { pitch: PitchDet
           </tr>
         </tbody>
       </table>
-      {layout === "geo" ? null : <ProposalThankYouPage theme={theme} logo={<AgencyLogo theme={theme} />} />}
     </div>
+    </TextProvider>
   );
 }

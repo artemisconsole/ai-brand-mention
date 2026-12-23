@@ -20,6 +20,7 @@ import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { StudioView } from "@/components/report-builder/StudioView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import type { PitchDetail, TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
+import { reportDate } from "@/lib/pitch/reportText";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
@@ -151,7 +152,7 @@ function reportFacts(detail: PitchDetail) {
   return {
     brand: detail.brandName,
     location: detail.profile.countries.join(", ") || null,
-    date: new Date(detail.report!.finishedAt).toISOString().slice(0, 10),
+    date: reportDate(detail),
     totalAiAnswers: m.totalAnswered,
     brandVisibility: asP(t.visibility),
     brandRank: m.targetRank,
@@ -275,7 +276,7 @@ export function ChatGptTab() {
   }, [serpApiKey]);
   const [projectRunNote, setProjectRunNote] = useState<string | null>(null);
   // The project currently being run (set by "Run this project"); it replaces the manual form so nothing is re-entered.
-  const [projectRun, setProjectRun] = useState<{ id: string; brandName: string; prompts: number } | null>(null);
+  const [projectRun, setProjectRun] = useState<{ id: string; brandName: string; prompts: number; category: string } | null>(null);
   const [serpLocation, setSerpLocation] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   // Read through useSearchParams (not window) so the server render and the first client render agree.
@@ -498,6 +499,7 @@ export function ChatGptTab() {
         keywordRankings: keywordRankings ?? undefined,
         trafficAndTopics: trafficAndTopics ?? undefined,
         keywordMatrix: keywordMatrix ?? undefined,
+        category: projectForSave.category || undefined,
         // Drop the answer text to keep the saved run small; the report never shows it. A non-empty marker keeps the
         // "answered" check in buildPitchDetail working (empty response = unanswered).
         results: cap.results.map((r) => ({ ...r, response: r.response ? "(stored)" : "" })),
@@ -555,7 +557,7 @@ export function ChatGptTab() {
   const handleRunProject = useCallback(
     (project: PitchProject) => {
       setProjectRunNote(null);
-      setProjectRun({ id: project.id, brandName: project.brandName, prompts: project.prompts.length });
+      setProjectRun({ id: project.id, brandName: project.brandName, prompts: project.prompts.length, category: project.category });
       setView("run");
       void handleSubmit(
         {
@@ -726,6 +728,7 @@ export function ChatGptTab() {
                   keywordRankings: state.keywordRankings ?? undefined,
                   trafficAndTopics: state.trafficAndTopics ?? undefined,
                   keywordMatrix: state.keywordMatrix ?? undefined,
+                  category: projectRun?.category || undefined,
                 }}
               />
             ) : null}
@@ -734,7 +737,8 @@ export function ChatGptTab() {
         </div>
       ) : null}
 
-      {summary && !state.running && brandMode && state.leaderboard ? (
+      {/* A project keeps its Semrush files on its own page; this is for a run without one. */}
+      {summary && !state.running && brandMode && state.leaderboard && !projectRun ? (
         <KeywordMatrixPaste
           targetDomain={state.brandDomains[state.brand] || ""}
           domainNames={Object.fromEntries(Object.entries(state.brandDomains).map(([name, domain]) => [domain, name]))}

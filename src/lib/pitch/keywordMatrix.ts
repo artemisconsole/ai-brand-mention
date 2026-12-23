@@ -5,7 +5,7 @@
 // one column per domain holding that domain's Google position. We detect those columns by header name and treat
 // every remaining column as a domain. A DataforSEO adapter can later emit the same KeywordMatrix shape.
 
-import type { BuyerIntent, KeywordMatrix, KeywordMatrixCompetitor, KeywordMatrixRow } from "./types";
+import type { BuyerIntent, KeywordInsight, KeywordMatrix, KeywordMatrixCompetitor, KeywordMatrixRow, KeywordRankings } from "./types";
 
 const INTENTS: BuyerIntent[] = ["Transactional", "Commercial", "Package", "Local"];
 
@@ -175,30 +175,54 @@ export function parseKeywordMatrixTsv(text: string, opts: ParseOptions = {}): Pa
   };
 }
 
-export interface KeywordMatrixSummary {
-  totalKeywords: number;
-  /** Keywords the client does not rank for in the tracked depth. */
-  clientMissed: number;
-  /** Search volume on keywords where a competitor ranks but the client does not. */
-  volumeCapturedByCompetitors: number;
-  /** Total volume across all matrix keywords. */
-  totalVolume: number;
+/** The matrix from the run's own Google check (SerpApi), for projects without a Semrush export. Volumes stay unknown. */
+export function matrixFromRankings(r: KeywordRankings, client: { brandName: string; domain: string | null }): KeywordMatrix | null {
+  if (!r.keywords.length) return null;
+  const mine = r.rows.find((x) => x.isTarget);
+  const others = r.rows.filter((x) => !x.isTarget).sort((a, b) => Number(b.isCompetitor) - Number(a.isCompetitor) || b.top10 - a.top10);
+  const sites = [
+    { name: client.brandName, domain: mine?.domain ?? client.domain ?? "", isClient: true, positions: mine?.positions ?? [] },
+    ...others.slice(0, 5).map((x) => ({ name: x.name, domain: x.domain, isClient: false, positions: x.positions })),
+  ];
+  return {
+    searchEngineLabel: `Google organic${r.location ? ` · ${r.location}` : ""}`,
+    competitors: sites.map((x, i) => ({ id: `c${i}`, name: x.name, shortName: x.name, domain: x.domain, isClient: x.isClient })),
+    rows: r.keywords.map((keyword, k) => ({
+      keyword,
+      volume: null,
+      intent: classifyIntent(keyword),
+      ranks: Object.fromEntries(sites.map((x, i) => [`c${i}`, (x.positions[k] ?? 99) <= 10 ? x.positions[k] : null])),
+    })),
+    insights: [],
+  };
 }
 
-/** Headline figures for the matrix card ("X of Y keywords missed", "N searches/mo captured by competitors"). */
-export function keywordMatrixSummary(matrix: KeywordMatrix): KeywordMatrixSummary {
-  const client = matrix.competitors.find((c) => c.isClient) ?? null;
-  const competitorIds = matrix.competitors.filter((c) => !c.isClient).map((c) => c.id);
-  let clientMissed = 0;
-  let volumeCapturedByCompetitors = 0;
-  let totalVolume = 0;
-  for (const r of matrix.rows) {
-    totalVolume += r.volume;
-    const clientRanks = client ? r.ranks[client.id] != null : false;
-    if (!clientRanks) {
-      clientMissed++;
-      if (competitorIds.some((id) => r.ranks[id] != null)) volumeCapturedByCompetitors += r.volume;
-    }
+/** Three things the matrix shows, each stated with its own figures. */
+export function matrixInsights(m: KeywordMatrix): KeywordInsight[] {
+  const client = m.competitors.find((c) => c.isClient);
+  const rivals = m.competitors.filter((c) => !c.isClient);
+  if (!client || !rivals.length) return [];
+  const searches = (v: number | null) => (v ? ` (${v.toLocaleString("en-US")} searches/mo)` : "");
+  const byVolume = [...m.rows].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
+  const best = (r: KeywordMatrixRow) => rivals.filter((c) => r.ranks[c.id]).sort((a, b) => r.ranks[a.id]! - r.ranks[b.id]!)[0];
+  const out: KeywordInsight[] = [];
+
+  const lost = byVolume.filter((r) => !r.ranks[client.id] && best(r));
+  if (lost.length) {
+    const [top] = lost;
+    out.push({ title: "Biggest keyword to win back", body: `${best(top).name} ranks #${top.ranks[best(top).id]} for “${top.keyword}”${searches(top.volume)}. ${client.name} isn't in the top 10.` });
   }
-  return { totalKeywords: matrix.rows.length, clientMissed, volumeCapturedByCompetitors, totalVolume };
+  const near = byVolume.filter((r) => (r.ranks[client.id] ?? 0) > 3);
+  if (near.length) {
+    const named = near.slice(0, 2).map((r) => `“${r.keyword}” (#${r.ranks[client.id]})`);
+    out.push({ title: "Closest to the top 3", body: `${client.name} is already on page 1 for ${named.join(" and ")}. Improving those pages is the quickest gain.` });
+  }
+  const strongest = rivals.map((c) => ({ c, n: m.rows.filter((r) => r.ranks[c.id]).length })).sort((a, b) => b.n - a.n)[0];
+  if (strongest.n) {
+    const mine = m.rows.filter((r) => r.ranks[client.id]).length;
+    out.push({ title: "The competitor to measure against", body: `${strongest.c.name} is in the top 10 for ${strongest.n} of these ${m.rows.length} keywords, ${client.name} for ${mine}.` });
+  }
+  const open = byVolume.filter((r) => !m.competitors.some((c) => r.ranks[c.id]));
+  if (out.length < 3 && open.length) out.push({ title: "Open ground", body: `Nobody in this comparison is in the top 10 for “${open[0].keyword}”${searches(open[0].volume)}, so a strong page has room to rank.` });
+  return out;
 }

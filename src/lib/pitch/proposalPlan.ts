@@ -8,18 +8,25 @@ import { forecastCumulative } from "./forecast";
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 const pctStr = (f: number) => `${Math.round(f * 100)}%`;
 
+const capital = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
+
+/** "This, that and the other" from the parts that apply. */
+function listed(parts: Array<string | null | false>): string {
+  const list = parts.filter((p) => typeof p === "string");
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : (list[0] ?? "");
+}
+
 export function buildProposalPlan(pitch: PitchDetail): ProposalPlan {
   const m = pitch.report?.metrics;
   const target = m?.target;
-  const rank = m && target ? m.brands.findIndex((b) => b.isTarget) + 1 : 0;
   const forecast = pitch.forecast ?? null;
   const traffic = pitch.trafficAndTopics ?? null;
   const audit = pitch.techAudit ?? null;
   const matrix = pitch.keywordMatrix ?? null;
 
-  const p1 = audit ? audit.checks.filter((c) => (c.priority ?? "") === "P1").length : 0;
+  const p1 = audit ? audit.checks.filter((c) => (c.priority ? c.priority === "P1" : c.status === "bad")).length : 0;
   const demand = traffic?.baseline.totalAddressableDemand ?? 0;
-  const nonBrand = traffic?.baseline.monthlyTrafficNonBrand ?? 0;
+  const nonBrand = traffic?.baseline.monthlyTrafficNonBrand ?? null;
   const clusters = traffic?.topicClusters.length ?? 0;
 
   // Missed buyer keywords: client absent but a competitor ranks.
@@ -36,22 +43,34 @@ export function buildProposalPlan(pitch: PitchDetail): ProposalPlan {
   const yearOne = forecast ? forecastCumulative(forecast).total : 0;
   const enquiries = forecast?.commercialImpact.month12Enquiries ?? 0;
 
-  const visibility = target ? pctStr(target.visibility) : "low";
-  const firstListed = target?.firstListed ?? 0;
-  const brandReliance = target && target.visibility > 0 ? "relies heavily on branded discovery" : "is largely absent from AI answers";
+  const first = target?.firstListed ?? 0;
+  const branded = traffic?.baseline.brandedSharePct ?? 0;
+  const where = listed([
+    target ? (target.mentions ? `ranks #${m?.targetRank} in AI Search (${first} first-listed answer${first === 1 ? "" : "s"})` : "isn’t named in any AI answer yet") : null,
+    branded >= 50 && `relies on its own name for ${branded}% of organic visits`,
+    p1 > 0 && `faces ${p1} P1 technical blocker${p1 === 1 ? "" : "s"} limiting search and LLM discovery`,
+  ]);
 
   const pillars: NarrativePillar[] = [
     {
       act: "01 · Audit & Overview",
       subtitle: "Here’s where you are",
-      headlineStat: `${visibility} AI visibility${nonBrand ? ` · ${fmt(nonBrand)} non-brand visits` : ""}`,
-      body: `${pitch.brandName} ranks ${rank ? `#${rank}` : "outside the leaders"} in AI Search (${firstListed} first-listed answer${firstListed === 1 ? "" : "s"}), ${brandReliance}${p1 ? `, and faces ${p1} P1 technical blocker${p1 === 1 ? "" : "s"} limiting search and LLM discovery` : ""}.`,
+      headlineStat: [target && `${pctStr(target.visibility)} AI visibility`, nonBrand !== null && `${fmt(nonBrand)} non-brand visits`].filter(Boolean).join(" · ") || "Your starting point",
+      body: where ? `${pitch.brandName} ${where}.` : `Where ${pitch.brandName} stands today, and what every target in this proposal is measured against.`,
     },
     {
       act: "02 · Opportunities & Gaps",
       subtitle: "Here’s what we can help you do",
-      headlineStat: demand ? `${fmt(demand)}/mo untapped search demand` : "Capture untapped search demand",
-      body: `${p1 ? `Eliminate ${p1} P1 technical & schema gap${p1 === 1 ? "" : "s"}, ` : ""}${missed ? `capture ${missed} missed buyer keyword${missed === 1 ? "" : "s"} on Google Page 1, ` : ""}${clusters ? `build ${clusters} priority topic hub${clusters === 1 ? "" : "s"}, ` : ""}and strengthen AI citation authority.`,
+      headlineStat: demand ? `${fmt(demand)}/mo untapped search demand` : m?.gaps.length ? `${m.gaps.length} buyer prompts to win` : "Grow AI recommendations",
+      body: capital(
+        listed([
+          p1 > 0 && `eliminate ${p1} P1 technical & schema gap${p1 === 1 ? "" : "s"}`,
+          missed > 0 && `capture ${missed} missed buyer keyword${missed === 1 ? "" : "s"} on Google Page 1`,
+          clusters > 0 && `build ${clusters} priority topic hub${clusters === 1 ? "" : "s"}`,
+          Boolean(m?.gaps.length) && "win the buyer prompts where competitors are named instead",
+          "strengthen AI citation authority",
+        ]),
+      ),
     },
     {
       act: "03 · Projected Results",

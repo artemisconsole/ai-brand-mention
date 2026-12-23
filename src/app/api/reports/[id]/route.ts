@@ -1,30 +1,27 @@
 import type { NextRequest } from "next/server";
-import { deleteReport, getReport, updateReport, type SaveReportInput } from "@/lib/report-builder/storage";
+import { deleteReport, getReport, getSource, isStudioReport, updateReport, type ReportChanges } from "@/lib/report-builder/storage";
 
-/** A single Report Studio document: GET load, PUT save, DELETE remove. */
+/** One Studio report. GET → { report, source }; PUT saves changes → the report; DELETE removes it. */
 export const runtime = "nodejs";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function GET(_req: NextRequest, { params }: Ctx) {
   const { id } = await params;
-  const doc = await getReport(id);
-  if (!doc) return Response.json({ error: "Not found" }, { status: 404 });
-  return Response.json(doc);
+  const report = await getReport(id);
+  if (!report) return Response.json({ error: "This report doesn't exist. It may have been deleted." }, { status: 404 });
+  return Response.json({ report, source: isStudioReport(report) ? await getSource(id) : null });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(req: NextRequest, { params }: Ctx) {
   const { id } = await params;
-  let body: SaveReportInput;
-  try {
-    body = (await req.json()) as SaveReportInput;
-  } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  const doc = await updateReport(id, body);
-  if (!doc) return Response.json({ error: "This report no longer exists." }, { status: 404 });
-  return Response.json(doc);
+  const body = (await req.json().catch(() => null)) as ReportChanges | null;
+  if (!body || typeof body !== "object") return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  const report = await updateReport(id, body);
+  return report ? Response.json(report) : Response.json({ error: "This report no longer exists." }, { status: 404 });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
   const { id } = await params;
   await deleteReport(id);
   return Response.json({ ok: true });

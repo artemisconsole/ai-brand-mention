@@ -16,7 +16,7 @@ export function StudioView() {
     );
   }, []);
   return (
-    <Panel title="Studio reports" subtitle="edit, publish and share GEO snapshots and proposals">
+    <Panel title="Studio reports" subtitle="change the text of a GEO snapshot or proposal, then send the client a link or PDF">
       <StudioReports projectNames={names} />
     </Panel>
   );

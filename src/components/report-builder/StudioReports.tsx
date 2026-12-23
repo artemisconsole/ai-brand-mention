@@ -1,18 +1,22 @@
 "use client";
 
-/** The list of saved Studio reports, for one project or for everyone, with ways to start a new one. */
+/** The list of saved Studio reports, for one project or for everyone. New ones start from a project's run, or from a file. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { REPORT_KIND_LABEL, type ReportDocument, type ReportKind } from "@/lib/report-builder/document";
+import { templateOf, type TemplateId } from "@/lib/pitch/templates";
+import { REPORT_KIND_LABEL, type ReportKind } from "@/lib/report-builder/document";
+import type { StudioReport } from "@/lib/report-builder/report";
 import { api } from "./api";
-import { Btn } from "./ui";
 
 /** Mirrors the server's ReportIndexRow (no server import in the browser). */
 interface ReportRow {
   id: string;
   shareId?: string;
   title: string;
+  template?: TemplateId;
+  agency?: string;
+  /** Set on reports from the first Studio. */
   kind?: ReportKind;
   projectId?: string | null;
   published: boolean;
@@ -39,31 +43,21 @@ export function StudioReports({ projectId, projectNames }: { projectId?: string;
     return () => window.removeEventListener("focus", onFocus);
   }, [load]);
 
-  async function create(make: () => Promise<ReportDocument>) {
-    setBusy(true);
-    setError(null);
-    try {
-      const doc = await make();
-      router.push(`/report/edit?id=${doc.id}`);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  }
-
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    await create(async () => {
-      let json: unknown;
-      try {
-        json = JSON.parse(await file.text());
-      } catch {
+    setBusy(true);
+    setError(null);
+    try {
+      const json = await file.text().then(JSON.parse).catch(() => {
         throw new Error(`${file.name} isn't a JSON file. Upload proposal-data.json or geo.json.`);
-      }
-      return api<ReportDocument>("/api/reports/import", "POST", { file: json, projectId });
-    });
+      });
+      router.push(`/report/edit?id=${(await api<StudioReport>("/api/reports/import", "POST", { file: json, projectId })).id}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
   }
 
   async function remove(id: string) {
@@ -82,22 +76,19 @@ export function StudioReports({ projectId, projectNames }: { projectId?: string;
       await navigator.clipboard.writeText(`${window.location.origin}/r/${row.shareId}`);
       setNote(`Copied the client link for “${row.title}”.`);
     } catch {
-      setError("Couldn't copy. Open the report and copy the link from its Share tab.");
+      setError("Couldn't copy. Open the report and copy it from “Client link”.");
     }
   }
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Btn variant="primary" disabled={busy} onClick={() => fileRef.current?.click()} title="proposal-data.json or geo.json from the Claude Code edition">
-          Import from Claude Code
-        </Btn>
-        <Btn disabled={busy} onClick={() => void create(() => api<ReportDocument>("/api/reports", "POST", { projectId }))}>
-          Blank report
-        </Btn>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} title="proposal-data.json or geo.json from the Claude Code edition" className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50" style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
+          {busy ? "Opening…" : "Import from Claude Code"}
+        </button>
         <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => void onFile(e)} aria-label="Report file" />
         <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Or choose “Edit in Studio” on a project run.
+          To start from a run, open its project and choose “Edit in Studio”.
         </span>
       </div>
 
@@ -130,8 +121,9 @@ export function StudioReports({ projectId, projectNames }: { projectId?: string;
                 </a>
                 <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
                   {[
-                    r.published ? "Published" : "Draft",
-                    REPORT_KIND_LABEL[r.kind ?? "proposal"],
+                    r.published ? "Client link on" : "Draft",
+                    r.template ? templateOf(r.template).name : `${REPORT_KIND_LABEL[r.kind ?? "proposal"]} (first Studio)`,
+                    r.agency ? (r.agency === "hop" ? "Heads On Pillows" : "Artemis Digital") : null,
                     r.projectId ? projectNames?.[r.projectId] : null,
                     `updated ${new Date(r.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
                   ]
@@ -141,7 +133,7 @@ export function StudioReports({ projectId, projectNames }: { projectId?: string;
               </div>
               <div className="flex items-center gap-3 text-xs">
                 <a href={`/report/edit?id=${r.id}`} className="font-semibold hover:underline" style={{ color: "var(--series-1)" }}>
-                  Edit
+                  {r.template ? "Edit" : "Open"}
                 </a>
                 {r.published && r.shareId ? (
                   <>
