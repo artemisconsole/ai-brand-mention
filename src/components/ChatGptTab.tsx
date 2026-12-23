@@ -17,6 +17,7 @@ import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
+import { StudioView } from "@/components/report-builder/StudioView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import type { PitchDetail, TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
@@ -103,10 +104,11 @@ interface RunState {
   keywordMatrix: KeywordMatrix | null;
 }
 
-type View = "projects" | "run" | "usage" | "settings";
+type View = "projects" | "run" | "studio" | "usage" | "settings";
 const VIEWS: Array<{ value: View; label: string }> = [
   { value: "projects", label: "Projects" },
   { value: "run", label: "Analysis" },
+  { value: "studio", label: "Studio" },
   { value: "usage", label: "Usage & costs" },
   { value: "settings", label: "Settings" },
 ];
@@ -273,7 +275,7 @@ export function ChatGptTab() {
   }, [serpApiKey]);
   const [projectRunNote, setProjectRunNote] = useState<string | null>(null);
   // The project currently being run (set by "Run this project"); it replaces the manual form so nothing is re-entered.
-  const [projectRun, setProjectRun] = useState<{ brandName: string; prompts: number } | null>(null);
+  const [projectRun, setProjectRun] = useState<{ id: string; brandName: string; prompts: number } | null>(null);
   const [serpLocation, setSerpLocation] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   // Read through useSearchParams (not window) so the server render and the first client render agree.
@@ -553,7 +555,7 @@ export function ChatGptTab() {
   const handleRunProject = useCallback(
     (project: PitchProject) => {
       setProjectRunNote(null);
-      setProjectRun({ brandName: project.brandName, prompts: project.prompts.length });
+      setProjectRun({ id: project.id, brandName: project.brandName, prompts: project.prompts.length });
       setView("run");
       void handleSubmit(
         {
@@ -636,6 +638,7 @@ export function ChatGptTab() {
       </header>
 
       {view === "projects" ? <ProjectsView openaiApiKey={openaiApiKey} onOpenSettings={() => setView("settings")} onRun={handleRunProject} /> : null}
+      {view === "studio" ? <StudioView /> : null}
       {view === "usage" ? (
         <div className="flex flex-col gap-4">
           <UsageView settings={settings} onOpenSettings={() => setView("settings")} />
@@ -705,6 +708,7 @@ export function ChatGptTab() {
           <div className="flex items-center gap-2">
             {brandMode && state.leaderboard ? (
               <ReportLauncher
+                projectId={projectRun?.id}
                 input={{
                   brand: state.brand,
                   brandTerms: state.brandTerms,

@@ -41,6 +41,27 @@ Excel has one sheet per table (filters, frozen headers, number formats), PDF is 
 and tables (Noto Sans is embedded - `public/fonts`, SIL Open Font License - so Vietnamese names print correctly),
 and PowerPoint has editable native charts and tables split across slides.
 
+## Proposal pitching and the Studio
+
+Create a project from a prospect's website, run it, and every run in its history gives you:
+
+- **GEO snapshot** - how often ChatGPT and Google AI Overview name the brand, against its competitors. Only measured
+  AI answers.
+- **Full proposal** - the SEO & GEO growth proposal, in two layouts.
+- **Edit in Studio** - either one as an editable report.
+
+The **Studio** tab lists every editable report. There you can drag, add and edit blocks, fill them from a CSV or Google
+Sheet with Claude, and publish a link or embed code for the client. A report starts as a draft. The client link
+(`/r/<shareId>`) only shows the report; the editor uses a different id, so a client can't change or delete it.
+
+Every number in a Studio report has a source printed under it. A section with no data is an empty block that says what
+to add, and clients don't see it. Figures from the traffic estimate are labelled as an AI estimate.
+
+**Two editions.** [`seo-pitching`](https://github.com/talabadao/seo-pitching) runs the same pitch inside Claude Code. It
+ends with `proposal-data.json` (or `geo.json`), which **Studio > Import from Claude Code** opens here. The format is
+`schema/proposal-data.schema.json` in that repo, read by `src/lib/report-builder/fromFile.ts`. The forecast formula in
+`src/lib/pitch/forecast.ts` must stay identical to its `scripts/forecast.mjs`.
+
 ## Google Maps Reviews tab
 
 Add any business from Google Maps (search by name or paste a Maps link), a

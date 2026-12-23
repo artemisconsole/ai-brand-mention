@@ -24,6 +24,7 @@ import type {
   SpacerBlock,
   TableBlock,
 } from "@/lib/report-builder/document";
+import { visibleBlocks } from "@/lib/report-builder/document";
 import { studioSeriesVar } from "@/lib/report-builder/theme";
 
 function colorFor(explicit: string | undefined, i: number): string {
@@ -55,8 +56,10 @@ function KpiGrid({ block }: { block: KpiGridBlock }) {
     <div className="rs-block">
       {block.title ? <p className="rs-card-title">{block.title}</p> : null}
       <div className="rs-kpi-grid">
-        {block.items.map((it, i) => {
-          const dir = it.delta?.trim().startsWith("-") ? "down" : "up";
+        {block.items.filter((it) => it.value.trim()).map((it, i) => {
+          // Only a signed change that isn't zero is good or bad news; any other note stays neutral.
+          const delta = it.delta?.trim() ?? "";
+          const dir = !/[1-9]/.test(delta) ? "" : /^\+/.test(delta) ? "up" : /^[-−]/.test(delta) ? "down" : "";
           return (
             <div className="rs-kpi" key={i}>
               <div className="rs-kpi-value">{it.value}</div>
@@ -83,7 +86,7 @@ function BarChart({ block }: { block: BarChartBlock }) {
             <span className="rs-bar-fill" style={{ width: `${(s.value / max) * 100}%`, background: colorFor(s.color, i) }} />
           </span>
           <span className="rs-bar-val">
-            {s.value}
+            {s.value.toLocaleString("en-US")}
             {block.unit ?? ""}
           </span>
         </div>
@@ -145,36 +148,52 @@ function DonutChart({ block }: { block: DonutChartBlock }) {
   );
 }
 
+/** The next round number at or above `v`, so the axis ends on a figure people can read. */
+function niceMax(v: number): number {
+  if (v <= 0) return 1;
+  const unit = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 4, 5, 8, 10].map((m) => m * unit).find((m) => m >= v)!;
+}
+const shortNumber = (n: number): string => (Math.abs(n) >= 1000 ? `${Number((n / 1000).toFixed(1))}K` : String(Number(n.toFixed(1))));
+
 function LineChart({ block }: { block: LineChartBlock }) {
   const W = 620;
   const H = 220;
-  const padL = 36;
+  const padL = 48;
   const padB = 24;
   const padT = 12;
   const padR = 12;
   const allPts = block.lines.flatMap((l) => l.points);
-  const max = Math.max(1, ...allPts);
+  const max = niceMax(Math.max(0, ...allPts));
   const min = Math.min(0, ...allPts);
   const n = Math.max(1, block.xLabels.length);
   const x = (i: number) => padL + (i * (W - padL - padR)) / Math.max(1, n - 1);
   const y = (v: number) => padT + (H - padT - padB) * (1 - (v - min) / (max - min || 1));
-  const gridY = [0, 0.25, 0.5, 0.75, 1].map((f) => padT + (H - padT - padB) * f);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => min + (max - min) * f);
+  // Long series label every nth point so the labels never run into each other.
+  const every = Math.ceil(n / 12);
   return (
     <div className="rs-block rs-card">
       {block.title ? <p className="rs-card-title">{block.title}</p> : null}
       <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={block.title ?? "Line chart"}>
-        {gridY.map((gy, i) => (
-          <line key={i} x1={padL} y1={gy} x2={W - padR} y2={gy} stroke="var(--rs-border)" strokeWidth="1" />
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line x1={padL} y1={y(t)} x2={W - padR} y2={y(t)} stroke="var(--rs-border)" strokeWidth="1" />
+            <text x={padL - 8} y={y(t) + 3.5} textAnchor="end" fontSize="10" fill="var(--rs-muted)">
+              {shortNumber(t)}
+              {block.unit ?? ""}
+            </text>
+          </g>
         ))}
         {block.lines.map((ln, li) => {
           const d = ln.points.map((p, i) => `${i === 0 ? "M" : "L"} ${x(i).toFixed(1)} ${y(p).toFixed(1)}`).join(" ");
           return <path key={li} d={d} fill="none" stroke={colorFor(ln.color, li)} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />;
         })}
-        {block.xLabels.map((lbl, i) => (
+        {block.xLabels.map((lbl, i) => (i % every ? null : (
           <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--rs-muted)">
             {lbl}
           </text>
-        ))}
+        )))}
       </svg>
       {block.lines.length > 1 ? (
         <div className="rs-legend" style={{ flexDirection: "row", gap: 16, marginTop: 8 }}>
@@ -194,6 +213,7 @@ function Table({ block }: { block: TableBlock }) {
   return (
     <div className="rs-block rs-card">
       {block.title ? <p className="rs-card-title">{block.title}</p> : null}
+      <div className="rs-table-wrap">
       <table className="rs-table">
         <thead>
           <tr>
@@ -206,12 +226,15 @@ function Table({ block }: { block: TableBlock }) {
           {block.rows.map((row, ri) => (
             <tr key={ri}>
               {block.columns.map((_, ci) => (
-                <td key={ci}>{row[ci] === null || row[ci] === undefined ? "—" : String(row[ci])}</td>
+                <td key={ci} className={ci > 0 && String(row[ci] ?? "").length <= 14 ? "rs-short" : undefined}>
+                  {row[ci] === null || row[ci] === undefined || row[ci] === "" ? "—" : typeof row[ci] === "number" ? row[ci].toLocaleString("en-US") : row[ci]}
+                </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
       {block.note ? <p className="rs-note">{block.note}</p> : null}
     </div>
   );
@@ -231,8 +254,8 @@ function Cta({ block }: { block: CtaBlock }) {
     <div className="rs-block rs-cta">
       <p className="rs-cta-headline">{block.headline}</p>
       {block.body ? <p className="rs-cta-body">{block.body}</p> : null}
-      {block.buttonLabel ? (
-        <a className="rs-cta-btn" href={block.buttonHref || "#"}>
+      {block.buttonLabel && block.buttonHref ? (
+        <a className="rs-cta-btn" href={block.buttonHref}>
           {block.buttonLabel}
         </a>
       ) : null}
@@ -259,8 +282,19 @@ function LegacySection({ block }: { block: LegacySectionBlock }) {
   return <div className="rs-block rs-legacy" dangerouslySetInnerHTML={{ __html: block.html }} />;
 }
 
-/** Render a single block. Exhaustive over BlockType. */
+/** Render a single block with its source line. */
 export function BlockView({ block }: { block: Block }) {
+  if (!block.source) return <BlockBody block={block} />;
+  return (
+    <div className="rs-sourced">
+      <BlockBody block={block} />
+      <p className="rs-source">Source: {block.source}</p>
+    </div>
+  );
+}
+
+/** Exhaustive over BlockType. */
+function BlockBody({ block }: { block: Block }) {
   switch (block.type) {
     case "heading":
       return <Heading block={block} />;
@@ -293,11 +327,11 @@ export function BlockView({ block }: { block: Block }) {
   }
 }
 
-/** Render the full ordered block list (document body). Used by live view, embed, and PDF. */
+/** The document body as a client sees it: blocks still waiting for data are left out. Used by the live view, embed and PDF. */
 export function BlockList({ blocks }: { blocks: Block[] }) {
   return (
     <>
-      {blocks.map((b) => (
+      {visibleBlocks(blocks).map((b) => (
         <BlockView key={b.id} block={b} />
       ))}
     </>

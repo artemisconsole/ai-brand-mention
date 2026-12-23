@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { PitchInput } from "@/lib/pitch/adapter";
-import type { Agency } from "@/lib/pitch/shared";
+import { api } from "@/components/report-builder/api";
 
 /** Keep only the most recent N report payloads in localStorage, so opening many reports doesn't fill it up. */
 function pruneReports(keep: number) {
@@ -20,97 +20,94 @@ function pruneReports(keep: number) {
   }
 }
 
-/** Opens the client-facing "Executive AI visibility" report in a new browser tab, handing the run data over through
- * localStorage (same-origin, shared across tabs). The report tab renders /report and offers the agency toggle and
- * "Download PDF" there. */
-export function ReportLauncher({
-  input,
-  label = "AI visibility report",
-  agency,
-  projectId,
-}: {
-  input: PitchInput;
-  label?: string;
-  /** Brand used when creating an editable Studio report (user can switch it in the editor). */
-  agency?: Agency;
-  /** Links the new Studio report back to its project, if known. */
-  projectId?: string;
-}) {
-  const [err, setErr] = useState(false);
-  const [studioBusy, setStudioBusy] = useState(false);
-  const [studioErr, setStudioErr] = useState<string | null>(null);
+/** Open a tab during the click, so the browser doesn't treat it as a pop-up. Null when it was blocked. */
+function openTab(url: string): Window | null {
+  // The "noopener" feature would make window.open return null even on success, so the link is cut by hand instead.
+  const tab = window.open(url, "_blank");
+  if (tab) tab.opener = null;
+  return tab;
+}
 
-  function open() {
+const POPUP_HELP = "Your browser blocked the new tab. Allow pop-ups for this site and try again.";
+type Kind = "geo" | "proposal";
+const EDIT_CHOICES: Array<{ kind: Kind; label: string; hint: string }> = [
+  { kind: "geo", label: "GEO snapshot", hint: "AI visibility only" },
+  { kind: "proposal", label: "Full proposal", hint: "GEO, SEO, forecast and audit" },
+];
+
+/**
+ * What a finished run can become: the GEO snapshot or the full proposal to read and print, or either one as an
+ * editable Studio report. The read-only reports open /report in a new tab, with the run handed over through
+ * localStorage (same origin, shared across tabs).
+ */
+export function ReportLauncher({ input, projectId }: { input: PitchInput; projectId?: string }) {
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function view(kind: Kind) {
+    setError(null);
     try {
+      pruneReports(7);
       const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       localStorage.setItem(`abm.report.${id}`, JSON.stringify(input));
-      pruneReports(8);
-      const w = window.open(`/report?k=${encodeURIComponent(id)}`, "_blank", "noopener");
-      if (!w) setErr(true);
-      else setErr(false);
+      if (!openTab(`/report?k=${encodeURIComponent(id)}&layout=${kind === "geo" ? "geo" : "v2"}`)) setError(POPUP_HELP);
     } catch {
-      setErr(true);
+      setError("This browser's storage is full or turned off, so the report can't open. Use “Edit in Studio” instead.");
     }
   }
 
-  /** Create a server-persisted, editable Studio document from this run, then open the block editor. */
-  async function openStudio() {
-    setStudioBusy(true);
-    setStudioErr(null);
+  async function edit(kind: Kind) {
+    setMenu(false);
+    setError(null);
+    const tab = openTab("about:blank");
+    if (!tab) return setError(POPUP_HELP);
+    setBusy(true);
     try {
-      const res = await fetch("/api/reports/from-run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input, agency, projectId }),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(text || `Couldn't create the report (${res.status})`);
-      }
-      const doc = (await res.json()) as { id: string };
-      const w = window.open(`/report/edit?id=${encodeURIComponent(doc.id)}`, "_blank", "noopener");
-      if (!w) setStudioErr("Allow pop-ups to open the editor.");
+      const doc = await api<{ id: string }>("/api/reports/from-run", "POST", { input, kind, projectId });
+      tab.location.href = `/report/edit?id=${doc.id}`;
     } catch (e) {
-      setStudioErr(e instanceof Error ? e.message : "Couldn't create the report.");
+      tab.close();
+      setError((e as Error).message);
     } finally {
-      setStudioBusy(false);
+      setBusy(false);
     }
   }
 
+  const button = "rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-60";
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={open}
-        className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
-        style={{ background: "var(--series-1)" }}
-      >
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-          <path d="M3 2h7l3 3v9H3zM10 2v3h3M5.5 8.5h5M5.5 11h5" />
-        </svg>
-        {label}
+      <button type="button" onClick={() => view("geo")} className={button} style={{ background: "var(--series-1)", borderColor: "var(--series-1)", color: "#fff" }}>
+        GEO snapshot
       </button>
-      <button
-        type="button"
-        onClick={() => void openStudio()}
-        disabled={studioBusy}
-        className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
-        style={{ borderColor: "var(--series-1)", color: "var(--series-1)", background: "transparent" }}
-        title="Create an editable, shareable report you can drag-and-drop, edit, and auto-fill from a CSV or Google Sheet"
-      >
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-          <path d="M2 11.5 10.5 3l2.5 2.5L4.5 14H2zM9 4.5 11.5 7" />
-        </svg>
-        {studioBusy ? "Creating…" : "Edit in Studio"}
+      <button type="button" onClick={() => view("proposal")} className={button} style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
+        Full proposal
       </button>
-      {err ? (
-        <span className="text-xs" style={{ color: "var(--status-critical)" }}>
-          Allow pop-ups to open the report.
-        </span>
-      ) : null}
-      {studioErr ? (
-        <span className="text-xs" style={{ color: "var(--status-critical)" }}>
-          {studioErr}
+      <span className="relative">
+        <button type="button" onClick={() => setMenu((o) => !o)} disabled={busy} aria-expanded={menu} aria-haspopup="menu" className={button} style={{ borderColor: "var(--series-1)", color: "var(--series-1)" }}>
+          {busy ? "Creating..." : "Edit in Studio ▾"}
+        </button>
+        {menu ? (
+          <>
+            <span className="fixed inset-0 z-10" onClick={() => setMenu(false)} aria-hidden />
+            <span role="menu" className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border p-1 shadow-lg" style={{ background: "var(--surface-1)", borderColor: "var(--border-hairline)" }}>
+              {EDIT_CHOICES.map((c) => (
+                <button key={c.kind} type="button" role="menuitem" onClick={() => void edit(c.kind)} className="rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--page-plane)]">
+                  <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                    {c.label}
+                  </span>
+                  <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
+                    {c.hint}
+                  </span>
+                </button>
+              ))}
+            </span>
+          </>
+        ) : null}
+      </span>
+      {error ? (
+        <span role="alert" className="text-xs" style={{ color: "var(--status-critical)" }}>
+          {error}
         </span>
       ) : null}
     </span>

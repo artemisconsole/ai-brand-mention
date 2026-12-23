@@ -309,7 +309,11 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalBundle | nu
   const estimatedNote = estimatedParts.length
     ? ` Note: the ${estimatedParts.join(", ")} ${estimatedParts.length === 1 ? "section is a deterministic estimate" : "sections are deterministic estimates"} — paste a Semrush export (keyword matrix) and set your OpenAI / Anthropic keys (traffic & audit) on the project to replace ${estimatedParts.length === 1 ? "it" : "them"} with live data.`
     : "";
-  const methodologyFull = methodologyText + estimatedNote;
+  // Even with a key, traffic and search demand are a model's estimate, and the forecast is built on them.
+  const aiEstimateNote = pitch.trafficAndTopics?.estimated
+    ? " Traffic, search demand and topic volumes are AI estimates, not measured analytics; the growth forecast is calculated from them."
+    : "";
+  const methodologyFull = methodologyText + aiEstimateNote + estimatedNote;
   const auditSummary = auditEstimated
     ? `Estimated preview — add a site URL and an Anthropic key on the project to run the real technical audit. ${audit.summary}`
     : audit.summary;

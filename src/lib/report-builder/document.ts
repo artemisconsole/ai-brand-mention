@@ -154,7 +154,15 @@ export interface LegacySectionBlock {
   label: string;
 }
 
-export type Block =
+/** Shared by every block type. */
+export interface BlockMeta {
+  /** Where the block's numbers come from, printed under it ("Semrush export", "AI estimate, not measured"). */
+  source?: string;
+  /** For a data block that is still empty: what the user should add to fill it (shown in the editor only). */
+  needs?: string;
+}
+
+type AnyBlock =
   | HeadingBlock
   | RichTextBlock
   | KpiGridBlock
@@ -169,6 +177,8 @@ export type Block =
   | SpacerBlock
   | LegacySectionBlock;
 
+export type Block = AnyBlock & BlockMeta;
+
 export interface ReportTheme {
   /** Brand key understood by proposalCss (e.g. "hop", "artemis", "trek"). Drives tokens + CSS. */
   brandKey: string;
@@ -177,6 +187,10 @@ export interface ReportTheme {
 }
 
 export const REPORT_DOCUMENT_VERSION = 1 as const;
+
+/** What a report was built as; drives its label in lists. */
+export type ReportKind = "proposal" | "geo" | "blank";
+export const REPORT_KIND_LABEL: Record<ReportKind, string> = { proposal: "Proposal", geo: "GEO snapshot", blank: "Custom" };
 
 export interface ReportDocument {
   id: string;
@@ -187,7 +201,13 @@ export interface ReportDocument {
   blocks: Block[];
   /** The project this report was generated from, if any (for data ingest + re-sync). */
   projectId?: string | null;
-  /** Whether the public /r/{id} + embed links should resolve. "Fully public" MVP: no token gating. */
+  kind?: ReportKind;
+  /**
+   * The id in the public link (/r/{shareId}). Separate from `id`, which opens the editor: whoever receives the
+   * public link can read the report but can't derive the id that edits or deletes it.
+   */
+  shareId?: string;
+  /** Whether the public /r/{shareId} + embed links resolve. New reports start as drafts. */
   published: boolean;
   createdAt: string;
   updatedAt: string;
@@ -197,10 +217,21 @@ export interface ReportDocument {
  * ID + factory helpers (isomorphic)
  * ------------------------------------------------------------------ */
 
-/** URL-safe, reasonably unguessable id. Used for both the document id and the public share path. */
+/** Lowercase alphanumeric characters from the platform's secure random source (Node and browsers). */
+function randomId(length: number): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+/** The editor id of a report (also used for datasets). Knowing it is what grants edit access, so it is unguessable. */
 export function newReportId(): string {
-  const rand = () => Math.random().toString(36).slice(2, 10);
-  return `${Date.now().toString(36)}${rand()}`;
+  return `${Date.now().toString(36)}${randomId(16)}`;
+}
+
+/** The id in a report's public link. */
+export function newShareId(): string {
+  return randomId(20);
 }
 
 export function newBlockId(): string {
@@ -214,69 +245,33 @@ export function seriesColor(i: number): string {
   return SERIES[i % SERIES.length];
 }
 
-/** A sensible empty block of the given type, for the "add block" menu. */
+const NEEDS_DATA = "Add values in the Block panel, or map a dataset in the Data tab.";
+
+/**
+ * A new block for the "add block" menu. Data blocks start empty rather than with sample figures, so a report can
+ * never go out with placeholder numbers in it.
+ */
 export function emptyBlock(type: BlockType): Block {
   const id = newBlockId();
   switch (type) {
     case "heading":
       return { id, type, level: 2, text: "New section" };
     case "richtext":
-      return { id, type, html: "<p>Write something…</p>" };
+      return { id, type, html: "<p></p>" };
     case "kpiGrid":
-      return {
-        id,
-        type,
-        title: "Key metrics",
-        items: [
-          { label: "Metric", value: "0" },
-          { label: "Metric", value: "0" },
-          { label: "Metric", value: "0" },
-        ],
-      };
+      return { id, type, title: "Key metrics", items: [{ label: "Metric", value: "" }], needs: NEEDS_DATA };
     case "barChart":
-      return {
-        id,
-        type,
-        title: "Comparison",
-        series: [
-          { label: "A", value: 60, color: seriesColor(0) },
-          { label: "B", value: 40, color: seriesColor(1) },
-        ],
-      };
+      return { id, type, title: "Comparison", series: [], needs: NEEDS_DATA };
     case "donutChart":
-      return {
-        id,
-        type,
-        title: "Breakdown",
-        segments: [
-          { label: "A", value: 50, color: seriesColor(0) },
-          { label: "B", value: 30, color: seriesColor(1) },
-          { label: "C", value: 20, color: seriesColor(2) },
-        ],
-      };
+      return { id, type, title: "Breakdown", segments: [], needs: NEEDS_DATA };
     case "lineChart":
-      return {
-        id,
-        type,
-        title: "Trend",
-        xLabels: ["M1", "M2", "M3", "M4", "M5", "M6"],
-        lines: [{ label: "Series", points: [10, 18, 27, 39, 52, 68], color: seriesColor(0) }],
-      };
+      return { id, type, title: "Trend", xLabels: [], lines: [], needs: NEEDS_DATA };
     case "table":
-      return {
-        id,
-        type,
-        title: "Table",
-        columns: ["Column A", "Column B"],
-        rows: [
-          ["Row 1", ""],
-          ["Row 2", ""],
-        ],
-      };
+      return { id, type, title: "Table", columns: ["Column A", "Column B"], rows: [], needs: NEEDS_DATA };
     case "callout":
-      return { id, type, tone: "info", title: "Note", body: "Add a short callout." };
+      return { id, type, tone: "info", title: "Note", body: "" };
     case "cta":
-      return { id, type, headline: "Ready to grow?", body: "Let's talk.", buttonLabel: "Book a call", buttonHref: "#" };
+      return { id, type, headline: "Ready to grow?" };
     case "image":
       return { id, type, src: "", alt: "" };
     case "divider":
@@ -289,6 +284,43 @@ export function emptyBlock(type: BlockType): Block {
 }
 
 /* ------------------------------------------------------------------ *
+ * What a reader sees
+ * ------------------------------------------------------------------ */
+
+const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
+
+/** True for a KPI grid, chart or table that holds no values yet. */
+export function isEmptyDataBlock(b: Block): boolean {
+  switch (b.type) {
+    case "kpiGrid":
+      return !b.items.some((i) => filled(i.value));
+    case "barChart":
+      return b.series.length === 0;
+    case "donutChart":
+      return !b.segments.some((s) => s.value > 0);
+    case "lineChart":
+      return !b.lines.some((l) => l.points.length > 0);
+    case "table":
+      return !b.rows.some((r) => r.some(filled));
+    default:
+      return false;
+  }
+}
+
+/** The blocks a client sees: empty data blocks are left out, and so is a heading whose whole section is empty. */
+export function visibleBlocks(blocks: Block[]): Block[] {
+  return blocks.filter((b, i) => {
+    if (isEmptyDataBlock(b)) return false;
+    if (b.type !== "heading") return true;
+    const rest = blocks.slice(i + 1);
+    const next = rest.findIndex((x) => x.type === "heading" && x.level <= b.level);
+    const section = next === -1 ? rest : rest.slice(0, next);
+    const content = section.filter((x) => x.type !== "heading" && x.type !== "spacer" && x.type !== "divider");
+    return content.length === 0 || content.some((x) => !isEmptyDataBlock(x));
+  });
+}
+
+/* ------------------------------------------------------------------ *
  * Validation / coercion (server trusts nothing from the client)
  * ------------------------------------------------------------------ */
 
@@ -296,14 +328,44 @@ const str = (v: unknown, max = 20000): string => (typeof v === "string" ? v.slic
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
+/** A hex colour or one of our own CSS variables; anything else falls back to the series palette. */
+const color = (v: unknown): string | undefined => {
+  const c = str(v, 80).trim();
+  return /^#[0-9a-f]{3,8}$/i.test(c) || /^var\(--[a-z0-9-]+(,\s*#[0-9a-f]{3,8})?\)$/i.test(c) ? c : undefined;
+};
+
+/** A link a client can safely click: web, mail, phone or in-page. */
+const href = (v: unknown): string | undefined => {
+  const u = str(v, 1000).trim();
+  if (/^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(u)) return u;
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(u) ? `https://${u}` : undefined;
+};
+
+/** Longest image data URL we store. A longer one is dropped: cutting it would leave a broken picture. */
+export const MAX_IMAGE_CHARS = 700_000;
+const imageSrc = (v: unknown): string => {
+  const u = typeof v === "string" ? v.trim() : "";
+  if (u.length > MAX_IMAGE_CHARS) return "";
+  return /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpe?g|gif|webp|avif);base64,)/i.test(u) ? u : "";
+};
+
 function coerceChartData(v: unknown): ChartDatum[] {
   return arr<Record<string, unknown>>(v)
-    .map((d) => ({ label: str(d?.label, 200), value: num(d?.value), color: d?.color ? str(d.color, 60) : undefined }))
+    .map((d) => ({ label: str(d?.label, 200), value: num(d?.value), color: color(d?.color) }))
     .slice(0, 40);
 }
 
 /** Coerce one untrusted block into a valid Block, or null to drop it. */
 export function coerceBlock(input: unknown): Block | null {
+  const block = coerceShape(input);
+  if (!block) return null;
+  const meta = input as BlockMeta;
+  if (meta.source) block.source = str(meta.source, 300);
+  if (meta.needs) block.needs = str(meta.needs, 300);
+  return block;
+}
+
+function coerceShape(input: unknown): Block | null {
   const b = input as Record<string, unknown>;
   if (!b || typeof b !== "object") return null;
   const type = b.type as BlockType;
@@ -336,7 +398,7 @@ export function coerceBlock(input: unknown): Block | null {
         unit: b.unit ? str(b.unit, 20) : undefined,
         xLabels: arr<unknown>(b.xLabels).map((x) => str(x, 40)).slice(0, 60),
         lines: arr<Record<string, unknown>>(b.lines)
-          .map((ln) => ({ label: str(ln?.label, 200), points: arr<unknown>(ln?.points).map(num).slice(0, 60), color: ln?.color ? str(ln.color, 60) : undefined }))
+          .map((ln) => ({ label: str(ln?.label, 200), points: arr<unknown>(ln?.points).map(num).slice(0, 60), color: color(ln?.color) }))
           .slice(0, 8),
       };
     case "table":
@@ -361,10 +423,10 @@ export function coerceBlock(input: unknown): Block | null {
         headline: str(b.headline, 300),
         body: b.body ? str(b.body, 1000) : undefined,
         buttonLabel: b.buttonLabel ? str(b.buttonLabel, 80) : undefined,
-        buttonHref: b.buttonHref ? str(b.buttonHref, 1000) : undefined,
+        buttonHref: href(b.buttonHref),
       };
     case "image":
-      return { id, type, src: str(b.src, 500000), alt: b.alt ? str(b.alt, 300) : undefined, caption: b.caption ? str(b.caption, 400) : undefined };
+      return { id, type, src: imageSrc(b.src), alt: b.alt ? str(b.alt, 300) : undefined, caption: b.caption ? str(b.caption, 400) : undefined };
     case "divider":
       return { id, type };
     case "spacer": {

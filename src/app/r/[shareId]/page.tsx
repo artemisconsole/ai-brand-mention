@@ -1,25 +1,25 @@
 /**
- * Report Studio — public live view: `/r/[id]`.
+ * Report Studio — public live view: `/r/[shareId]`.
  *
- * Fully public share link (no auth by design — anyone with the link can view). Server component: it
- * reads the document directly from the server-only storage layer and renders it with the shared block
- * registry, so there is no client JS needed just to view a report. The only interactive piece is the
- * "Download PDF" button, which is a small co-located client component.
+ * The link sent to clients: anyone who has it can read the report, nobody can edit it from here (the editor
+ * uses a different id, which this page never outputs). Server component: it reads the document from storage
+ * and renders it with the shared block registry, so viewing needs no client JS. The only interactive piece
+ * is the "Download PDF" button, a small co-located client component.
  *
  * Missing or unpublished reports render the clean `not-found.tsx` boundary (404).
  */
 import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getReport } from "@/lib/report-builder/storage";
+import { getSharedReport } from "@/lib/report-builder/storage";
 import { studioThemeCss, STUDIO_LAYOUT_CSS } from "@/lib/report-builder/theme";
 import { BlockList } from "@/components/report-builder/BlockView";
 import DownloadPdfButton from "./DownloadPdfButton";
 
 /** Memoize the load so generateMetadata and the page share a single read within one request. */
-const loadReport = cache((id: string) => getReport(id));
+const loadReport = cache(getSharedReport);
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ shareId: string }> };
 
 /**
  * Page-shell CSS (neutral page background, slim print-hidden top bar, centered document card, footer).
@@ -52,6 +52,7 @@ const RV_SHELL_CSS = `
 .rv-footer a { color: #64748b; text-decoration: none; }
 .rv-footer a:hover { text-decoration: underline; }
 @media print {
+  html, body { background: #fff !important; }
   .rv-page { background: #fff; display: block; }
   .rv-main { padding: 0; }
   .rv-card { max-width: none; border: none; border-radius: 0; box-shadow: none; }
@@ -60,19 +61,18 @@ const RV_SHELL_CSS = `
 `;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params;
-  const doc = await loadReport(id);
-  if (!doc || !doc.published) return { title: "Report not found" };
-  return {
-    title: doc.title,
-    description: doc.subtitle || undefined,
-  };
+  const { shareId } = await params;
+  const doc = await loadReport(shareId);
+  // A client's report is for whoever was sent the link, never for search results.
+  const robots = { index: false, follow: false };
+  if (!doc) return { title: "Report not found", robots };
+  return { title: doc.title, description: doc.subtitle || undefined, robots };
 }
 
 export default async function PublicReportPage({ params }: Props) {
-  const { id } = await params;
-  const doc = await loadReport(id);
-  if (!doc || !doc.published) notFound();
+  const { shareId } = await params;
+  const doc = await loadReport(shareId);
+  if (!doc) notFound();
 
   return (
     <div className="rv-page">

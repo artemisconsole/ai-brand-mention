@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type ReportLayout } from "@/components/pitch/PitchReport";
+import { PitchReport, type ReportLayout } from "@/components/pitch/PitchReport";
 import { ProposalV2View } from "@/components/pitch/proposal/ProposalV2View";
 import { ProposalV1View } from "@/components/pitch/proposal/ProposalV1View";
 import type { ProposalDataV1 } from "@/components/pitch/proposal/renderProposalV1";
@@ -12,10 +12,16 @@ import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import { AGENCIES, type Agency } from "@/lib/pitch/shared";
 import { THEMES } from "@/lib/pitch/themes";
 
+const LAYOUTS: Array<[ReportLayout, string]> = [
+  ["geo", "GEO snapshot"],
+  ["v2", "Proposal · 4-Act"],
+  ["v1", "Proposal · Thematic"],
+];
+
 const AGENCY_LABEL: Record<Agency, string> = { hop: "Heads On Pillows", artemis: "Artemis Digital" };
 
 /**
- * Standalone, full-page "Executive AI visibility" report, opened in its own tab from a run or a saved report.
+ * Standalone, full-page report (the GEO snapshot or either proposal layout), opened in its own tab from a run or a saved report.
  * The run data is handed over through localStorage (same-origin, shared across tabs) under the key in `?k=`,
  * so the page needs no server round-trip and the original tab keeps its own state. "Download PDF" opens the
  * browser's Save as PDF; the report's print CSS prints only the report.
@@ -32,6 +38,8 @@ export default function ReportPage() {
     function loadReport() {
       try {
         const params = new URLSearchParams(window.location.search);
+        const wanted = LAYOUTS.find(([id]) => id === params.get("layout"));
+        if (wanted) setLayout(wanted[0]);
         // Self-contained demo (?demo=trek): load a baked-in sample run, no localStorage/pipeline needed.
         if (params.get("demo")) {
           setIsDemo(true);
@@ -55,8 +63,9 @@ export default function ReportPage() {
   const pitch = input ? buildPitchDetail(input, agency) : null;
 
   useEffect(() => {
-    if (pitch) document.title = `${pitch.brandName} — AI visibility report`;
-  }, [pitch]);
+    // Also the suggested file name when the report is saved as a PDF.
+    if (pitch) document.title = `${pitch.brandName}: ${layout === "geo" ? "GEO visibility snapshot" : "SEO & GEO growth proposal"}`;
+  }, [pitch, layout]);
 
   const btnBase =
     "rounded-lg border border-black/15 bg-white px-3 py-1.5 text-sm font-medium text-black hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/40";
@@ -65,12 +74,7 @@ export default function ReportPage() {
   const toolbar = (
     <>
       <div className="inline-flex rounded-lg border border-black/15 bg-white p-0.5 text-xs" role="radiogroup" aria-label="Report layout">
-        {(
-          [
-            ["v2", "Proposal · 4-Act"],
-            ["v1", "Proposal · Thematic"],
-          ] as Array<[ReportLayout, string]>
-        ).map(([id, lbl]) => {
+        {LAYOUTS.map(([id, lbl]) => {
           const on = layout === id;
           return (
             <button
@@ -136,6 +140,14 @@ export default function ReportPage() {
       </div>
     </div>
   );
+
+  if (pitch?.report && layout === "geo") {
+    return (
+      <div className="min-h-screen" style={{ background: "#F6F6F6", colorScheme: "light" }}>
+        <PitchReport pitch={pitch} layout="geo" actions={toolbar} />
+      </div>
+    );
+  }
 
   if (pitch && layout === "v2") {
     return proposalBundle ? (

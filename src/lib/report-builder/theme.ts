@@ -69,7 +69,10 @@ export const STUDIO_LAYOUT_CSS = `
 .rs-eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--rs-accent); margin: 0 0 4px; }
 .rs-richtext { font-size: 14.5px; color: var(--rs-ink); }
 .rs-richtext p { margin: 0 0 10px; }
-.rs-richtext ul, .rs-richtext ol { margin: 0 0 10px 18px; padding: 0; }
+.rs-richtext ul, .rs-richtext ol { margin: 0 0 10px 22px; padding: 0; }
+.rs-richtext ul { list-style: disc; } .rs-richtext ol { list-style: decimal; }
+.rs-richtext li { margin-bottom: 6px; }
+.rs-richtext h2 { font-size: 19px; font-weight: 700; margin: 14px 0 6px; } .rs-richtext h3 { font-size: 16px; font-weight: 700; margin: 12px 0 4px; }
 .rs-richtext a { color: var(--rs-accent); }
 .rs-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .rs-kpi { background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); border-radius: var(--rs-radius); padding: 16px; }
@@ -79,7 +82,7 @@ export const STUDIO_LAYOUT_CSS = `
 .rs-kpi-delta.up { color: #15803d; } .rs-kpi-delta.down { color: #b91c1c; }
 .rs-card { background: var(--rs-surface); border: 1px solid var(--rs-border); border-radius: var(--rs-radius); padding: 18px 18px 16px; }
 .rs-card-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--rs-muted); margin: 0 0 14px; }
-.rs-bar-row { display: grid; grid-template-columns: 120px 1fr 54px; align-items: center; gap: 10px; margin-bottom: 9px; }
+.rs-bar-row { display: grid; grid-template-columns: minmax(90px, 190px) 1fr 54px; align-items: center; gap: 10px; margin-bottom: 9px; }
 .rs-bar-label { font-size: 12.5px; color: var(--rs-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-bar-track { height: 16px; background: var(--rs-surface-subtle); border-radius: 8px; overflow: hidden; display: block; }
 .rs-bar-fill { display: block; height: 100%; min-width: 2px; border-radius: 8px; }
@@ -88,10 +91,14 @@ export const STUDIO_LAYOUT_CSS = `
 .rs-legend { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; }
 .rs-legend-row { display: flex; align-items: center; gap: 8px; }
 .rs-swatch { width: 11px; height: 11px; border-radius: 3px; flex: 0 0 auto; }
+.rs-table-wrap { overflow-x: auto; }
 .rs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .rs-table th { text-align: left; font-weight: 700; color: var(--rs-muted); border-bottom: 2px solid var(--rs-border); padding: 7px 9px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
 .rs-table td { padding: 7px 9px; border-bottom: 1px solid var(--rs-border); font-variant-numeric: tabular-nums; }
 .rs-table tr:last-child td { border-bottom: none; }
+.rs-table td { vertical-align: top; }
+.rs-table td.rs-short { white-space: nowrap; }
+.rs-source { font-size: 11px; color: var(--rs-muted); margin: 6px 2px 0; }
 .rs-note { font-size: 11.5px; color: var(--rs-muted); margin-top: 8px; }
 .rs-callout { border-radius: var(--rs-radius); padding: 14px 16px; border-left: 4px solid; }
 .rs-callout.info { background: #eff6ff; border-color: #3b82f6; }
@@ -107,9 +114,19 @@ export const STUDIO_LAYOUT_CSS = `
 .rs-img-cap { font-size: 11.5px; color: var(--rs-muted); text-align: center; margin-top: 6px; }
 .rs-divider { border: none; border-top: 1px solid var(--rs-border); margin: 4px 0; }
 .rs-spacer-sm { height: 8px; } .rs-spacer-md { height: 20px; } .rs-spacer-lg { height: 40px; }
-.rs-legacy { }
+@media (max-width: 560px) {
+  .rs-doc { padding: 24px 16px 48px; }
+  .rs-doc-title { font-size: 25px; }
+  .rs-bar-row { grid-template-columns: minmax(70px, 110px) 1fr 48px; }
+}
 @media print {
+  @page { size: A4; margin: 14mm; }
+  .rs-root, .rs-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rs-doc { max-width: none; padding: 0; }
   .rs-no-print { display: none !important; }
+  .rs-kpi-grid, .rs-callout, .rs-cta, .rs-bar-row, .rs-donut-wrap, .rs-card svg, .rs-img, .rs-table tr { break-inside: avoid; }
+  .rs-root h1, .rs-root h2, .rs-root h3, .rs-root h4, .rs-card-title { break-after: avoid; }
+  .rs-source { break-before: avoid; }
+  .rs-table-wrap { overflow: visible; }
 }
 `;

@@ -15,6 +15,8 @@ export function proxy(request: NextRequest) {
   if (pathname === MVP_PATH || pathname.startsWith(`${MVP_PATH}/`)) return NextResponse.next();
   // The standalone report page (opened in its own tab from a run) stays reachable in MVP mode too.
   if (pathname === "/report" || pathname.startsWith("/report/")) return NextResponse.next();
+  // Shared Studio reports: the public link and its /embed view are what clients open, so they must resolve here.
+  if (pathname.startsWith("/r/")) return NextResponse.next();
 
   // Never redirect static files (fonts, images, etc. served from /public). They have a file extension in the
   // last path segment; page routes don't. Redirecting them would hand back HTML instead of the asset — which
