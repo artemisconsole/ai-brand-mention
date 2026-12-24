@@ -89,7 +89,7 @@ export function normaliseTrafficTopics(raw: unknown, input: TrafficTopicsInput):
   const brandedSharePct = Math.max(0, Math.min(100, toInt(b.brandedSharePct, 35)));
   const monthlyTrafficTotal = Math.max(0, toInt(b.monthlyTrafficTotal, 0));
   const nonBrandedSharePct = 100 - brandedSharePct;
-  const baseline: TrafficBaseline = {
+  const baseline = {
     brandedSharePct,
     nonBrandedSharePct,
     monthlyTrafficTotal,
@@ -97,7 +97,7 @@ export function normaliseTrafficTopics(raw: unknown, input: TrafficTopicsInput):
     totalKeywordsRanked: Math.max(0, toInt(b.totalKeywordsRanked, 0)),
     keywordsInTop10: Math.max(0, toInt(b.keywordsInTop10, 0)),
     totalAddressableDemand: Math.max(0, toInt(b.totalAddressableDemand, 0)),
-  };
+  } satisfies TrafficBaseline;
 
   // --- Market benchmark -----------------------------------------------------
   const benchRaw = Array.isArray(obj.marketBenchmark) ? obj.marketBenchmark : [];

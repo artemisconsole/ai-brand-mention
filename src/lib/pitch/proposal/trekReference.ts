@@ -1,5 +1,4 @@
-/* AUTO-GENERATED from docs/proposal-pitching-spec/data (trek-indonesia). Do not edit by hand. */
-import type { ProposalData, ProposalV2 } from "@/components/pitch/proposal/renderProposalV2";
+/* AUTO-GENERATED from docs/proposal-pitching-spec/data (trek-indonesia). Do not edit by hand. The sample report behind /report?demo=trek. */
 
 export const TREK_PROPOSAL_DATA = {
   "meta": {
@@ -906,7 +905,7 @@ export const TREK_PROPOSAL_DATA = {
     "text": "10 unbranded buyer prompts were each tested on ChatGPT and Google AI Overview (20 answers total) on 8 Dec 2026. Visibility is the share of answers naming a brand; Share of Voice is a brand's share of all brand mentions (74 total). Google SEO positions reflect Top 10 organic results; traffic forecasts apply conservative Top 5–10 CTR modelling (5.0% blended CTR across 66% of addressable volume) plus incremental AI citation capture.",
     "dataSourceCredit": "AI Visibility, Organic Search & Technical Audit Suite"
   }
-} as unknown as ProposalData;
+};
 
 export const TREK_PROPOSAL_V2 = {
   "proposalMeta": {
@@ -1073,4 +1072,4 @@ export const TREK_PROPOSAL_V2 = {
       ]
     }
   }
-} as unknown as ProposalV2;
+};

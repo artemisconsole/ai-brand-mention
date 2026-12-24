@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { PitchInput } from "@/lib/pitch/adapter";
 import { api } from "@/components/report-builder/api";
+import type { PitchInput } from "@/lib/pitch/adapter";
+import type { SemrushFill } from "@/lib/pitch/semrush/types";
+import { TEMPLATES, type TemplateId } from "@/lib/pitch/templates";
 
 /** Keep only the most recent N report payloads in localStorage, so opening many reports doesn't fill it up. */
 function pruneReports(keep: number) {
@@ -29,43 +31,25 @@ function openTab(url: string): Window | null {
 }
 
 const POPUP_HELP = "Your browser blocked the new tab. Allow pop-ups for this site and try again.";
-type Kind = "geo" | "proposal";
-const EDIT_CHOICES: Array<{ kind: Kind; label: string; hint: string }> = [
-  { kind: "geo", label: "GEO snapshot", hint: "AI visibility only" },
-  { kind: "proposal", label: "Full proposal", hint: "GEO, SEO, forecast and audit" },
-];
 
 /**
- * What a finished run can become: the GEO snapshot or the full proposal to read and print, or either one as an
- * editable Studio report. The read-only reports open /report in a new tab, with the run handed over through
- * localStorage (same origin, shared across tabs).
+ * What a finished run can become: a report to read and print, or the same report in the Studio to change its text.
+ * A report opens in its own tab, with the run handed over through localStorage (same origin, shared across tabs).
  */
 export function ReportLauncher({ input, projectId }: { input: PitchInput; projectId?: string }) {
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function view(kind: Kind) {
-    setError(null);
-    try {
-      pruneReports(7);
-      const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      localStorage.setItem(`abm.report.${id}`, JSON.stringify(input));
-      if (!openTab(`/report?k=${encodeURIComponent(id)}&layout=${kind === "geo" ? "geo" : "v2"}`)) setError(POPUP_HELP);
-    } catch {
-      setError("This browser's storage is full or turned off, so the report can't open. Use “Edit in Studio” instead.");
-    }
-  }
-
-  async function edit(kind: Kind) {
+  /** Opens a tab at once, while the click still allows it, and sends it on when its address is known. */
+  async function open(address: () => Promise<string>) {
     setMenu(false);
     setError(null);
     const tab = openTab("about:blank");
     if (!tab) return setError(POPUP_HELP);
     setBusy(true);
     try {
-      const doc = await api<{ id: string }>("/api/reports/from-run", "POST", { input, kind, projectId });
-      tab.location.href = `/report/edit?id=${doc.id}`;
+      tab.location.href = await address();
     } catch (e) {
       tab.close();
       setError((e as Error).message);
@@ -74,27 +58,43 @@ export function ReportLauncher({ input, projectId }: { input: PitchInput; projec
     }
   }
 
+  const view = (template: TemplateId) =>
+    open(async () => {
+      // The project's Semrush data may be newer than the run, so it is fetched now rather than saved with the run.
+      const data = projectId ? await api<{ fill: SemrushFill | null }>(`/api/pitch/data/project-${projectId}`) : null;
+      const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      try {
+        pruneReports(7);
+        localStorage.setItem(`abm.report.${id}`, JSON.stringify({ ...input, semrush: data?.fill ?? undefined }));
+      } catch {
+        throw new Error("This browser's storage is full or turned off, so the report can't open. Use “Edit in Studio” instead.");
+      }
+      return `/report?k=${id}&layout=${template}${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`;
+    });
+
+  const edit = (template: TemplateId) => open(async () => `/report/edit?id=${(await api<{ id: string }>("/api/reports/from-run", "POST", { input, template, projectId })).id}`);
+
   const button = "rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-60";
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <button type="button" onClick={() => view("geo")} className={button} style={{ background: "var(--series-1)", borderColor: "var(--series-1)", color: "#fff" }}>
+      <button type="button" disabled={busy} onClick={() => void view("geo")} className={button} style={{ background: "var(--series-1)", borderColor: "var(--series-1)", color: "#fff" }}>
         GEO snapshot
       </button>
-      <button type="button" onClick={() => view("proposal")} className={button} style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
+      <button type="button" disabled={busy} onClick={() => void view("v2")} className={button} style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
         Full proposal
       </button>
       <span className="relative">
         <button type="button" onClick={() => setMenu((o) => !o)} disabled={busy} aria-expanded={menu} aria-haspopup="menu" className={button} style={{ borderColor: "var(--series-1)", color: "var(--series-1)" }}>
-          {busy ? "Creating..." : "Edit in Studio ▾"}
+          {busy ? "Opening…" : "Edit in Studio ▾"}
         </button>
         {menu ? (
           <>
             <span className="fixed inset-0 z-10" onClick={() => setMenu(false)} aria-hidden />
             <span role="menu" className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border p-1 shadow-lg" style={{ background: "var(--surface-1)", borderColor: "var(--border-hairline)" }}>
-              {EDIT_CHOICES.map((c) => (
-                <button key={c.kind} type="button" role="menuitem" onClick={() => void edit(c.kind)} className="rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--page-plane)]">
+              {TEMPLATES.map((c) => (
+                <button key={c.id} type="button" role="menuitem" onClick={() => void edit(c.id)} className="rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--page-plane)]">
                   <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-                    {c.label}
+                    {c.name}
                   </span>
                   <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
                     {c.hint}

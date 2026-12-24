@@ -56,6 +56,8 @@ export interface PitchMetrics {
   failed: Record<Engine, number>;
   totalAnswered: number;
   brands: BrandScore[];
+  /** Set when `brands` is only the top of a longer list (an imported file). */
+  totals?: { mentions: number; brandsNamed: number };
   target: BrandScore;
   targetRank: number;
   /** Answers whose cited pages include the prospect's own domain. */

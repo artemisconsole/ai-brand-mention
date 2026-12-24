@@ -105,7 +105,7 @@ export function useInView<T extends Element>(): [React.RefObject<T | null>, bool
   return [ref, inView];
 }
 
-export function Card({ title, note, children, className = "", actions }: { title?: string; note?: string; children: ReactNode; className?: string; actions?: ReactNode }) {
+export function Card({ title, note, children, className = "", actions }: { title?: ReactNode; note?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   const [ref, inView] = useInView<HTMLElement>();
   return (
     <section ref={ref} className={`pr-card rounded-2xl border border-[var(--pr-line)] bg-[var(--pr-paper)] p-5 ${inView ? "pr-in" : ""} ${className}`}>

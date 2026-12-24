@@ -1,112 +1,69 @@
 /**
- * Report Studio — server-only persistence.
+ * Studio reports in the shared blob store: one JSON per report, its source beside it, a pointer per client link, and an
+ * index for the list.
  *
- * Reports live in the shared blob store alongside projects/runs, so they survive beyond a single browser
- * tab. A published report is also readable through its public link, /r/{shareId}, which never reveals the
- * editor id.
- *
- * SERVER ONLY: imports blobJson (→ fs/Vercel Blob/Supabase). Never import this from a client module,
- * or the storage driver gets pulled into the browser bundle. Client code talks to the REST routes.
+ * SERVER ONLY: it imports blobJson (fs / Vercel Blob / Supabase), so a client import fails the build.
  */
 
-// SERVER ONLY. No `server-only` guard package is installed, but this module imports blobJson (→ fs),
-// so any accidental client import fails the build loudly — which is the guard we rely on.
-import sanitizeHtml from "sanitize-html";
-import { readJson, writeJson, deleteJson } from "@/lib/blobJson";
-import {
-  REPORT_DOCUMENT_VERSION,
-  coerceBlocks,
-  newReportId,
-  newShareId,
-  type Block,
-  type ReportDocument,
-  type ReportKind,
-  type ReportTheme,
-} from "./document";
+import { randomBytes } from "crypto";
+import { deleteJson, readJson, writeJson } from "@/lib/blobJson";
+import { deleteOwnerData, getFill } from "@/lib/pitch/semrush/storage";
+import { AGENCIES, type Agency } from "@/lib/pitch/shared";
+import { isTemplate, type TemplateId } from "@/lib/pitch/templates";
+import { coerceEdits } from "@/lib/pitch/textEdits";
+import type { ReportDocument, ReportKind } from "./document";
+import { coerceDetails, dataOwner, type ReportSource, type StudioReport } from "./report";
 
-/** Rich-text (TipTap) policy: editorial markup only. */
-const RICHTEXT_POLICY: sanitizeHtml.IOptions = {
-  allowedTags: ["p", "br", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "h2", "h3", "h4", "blockquote", "code", "span"],
-  allowedAttributes: { a: ["href", "target", "rel"], span: ["style"] },
-  allowedStyles: { span: { color: [/^#[0-9a-f]{3,8}$/i, /^rgb\(/], "font-weight": [/^\d+$/, /^bold$/] } },
-  transformTags: { a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer", target: "_blank" }) },
-};
-
-/** Legacy-section policy: presentational proposal markup (incl. inline SVG) produced by our renderer. */
-const LEGACY_POLICY: sanitizeHtml.IOptions = {
-  allowedTags: [
-    ...sanitizeHtml.defaults.allowedTags,
-    "img", "svg", "g", "path", "circle", "rect", "line", "polyline", "polygon", "text", "tspan", "defs", "linearGradient", "stop", "figure", "figcaption", "section", "header", "footer", "span",
-  ],
-  allowedAttributes: {
-    "*": ["class", "style", "id"],
-    a: ["href", "target", "rel"],
-    img: ["src", "alt", "width", "height"],
-    svg: ["width", "height", "viewbox", "viewBox", "fill", "xmlns", "role", "aria-label", "preserveaspectratio"],
-    path: ["d", "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "transform", "stroke-linejoin", "stroke-linecap"],
-    circle: ["cx", "cy", "r", "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "transform"],
-    rect: ["x", "y", "width", "height", "rx", "fill", "stroke"],
-    line: ["x1", "y1", "x2", "y2", "stroke", "stroke-width"],
-    polyline: ["points", "fill", "stroke", "stroke-width"],
-    polygon: ["points", "fill", "stroke"],
-    text: ["x", "y", "fill", "font-size", "font-weight", "text-anchor", "transform"],
-    tspan: ["x", "y", "fill"],
-    stop: ["offset", "stop-color"],
-    linearGradient: ["id", "x1", "y1", "x2", "y2"],
-  },
-  allowVulnerableTags: true,
-};
-
-/** Sanitize any HTML-bearing blocks. Runs server-side at save time so render paths can trust the HTML. */
-function sanitizeBlocks(blocks: Block[]): Block[] {
-  return blocks.map((bl) => {
-    if (bl.type === "richtext") return { ...bl, html: sanitizeHtml(bl.html, RICHTEXT_POLICY) };
-    if (bl.type === "legacySection") return { ...bl, html: sanitizeHtml(bl.html, LEGACY_POLICY) };
-    return bl;
-  });
-}
+/** A saved report: the current format, or one made with the first Studio's block editor. */
+export type SavedReport = StudioReport | ReportDocument;
+export const isStudioReport = (r: SavedReport): r is StudioReport => "format" in r;
 
 const reportPath = (id: string) => `pitch/reports/${id}.json`;
+const sourcePath = (id: string) => `pitch/reports/${id}/source.json`;
 const sharePath = (shareId: string) => `pitch/reports/shares/${shareId}.json`;
+const oldDataIndex = (id: string) => `pitch/reports/${id}/data/_index.json`;
 const INDEX_PATH = "pitch/reports/_index.json";
 const ID_RE = /^[a-z0-9]+$/i;
 
-/** Lightweight index row so the Studio can list saved reports without reading every document. */
+/** Knowing a report's id is what lets someone edit it, so both ids are unguessable and neither gives away the other. */
+const newId = () => `${Date.now().toString(36)}${randomBytes(12).toString("hex")}`;
+const newShareId = () => randomBytes(12).toString("hex");
+
 export interface ReportIndexRow {
   id: string;
   shareId?: string;
   title: string;
+  template?: TemplateId;
+  agency?: Agency;
+  /** Only on reports from the block editor. */
   kind?: ReportKind;
   projectId?: string | null;
   published: boolean;
   updatedAt: string;
 }
 
-async function readIndex(): Promise<ReportIndexRow[]> {
-  return (await readJson<ReportIndexRow[]>(INDEX_PATH)) ?? [];
-}
+const readIndex = async () => (await readJson<ReportIndexRow[]>(INDEX_PATH)) ?? [];
 
 /** How stale a row's "updated" time may get before an autosave refreshes it. */
 const INDEX_REFRESH_MS = 60_000;
 
-async function writeIndexRow(doc: ReportDocument): Promise<void> {
+async function writeIndexRow(r: SavedReport): Promise<void> {
   const rows = await readIndex();
   const row: ReportIndexRow = {
-    id: doc.id,
-    shareId: doc.shareId,
-    title: doc.title,
-    kind: doc.kind,
-    projectId: doc.projectId ?? null,
-    published: doc.published,
-    updatedAt: doc.updatedAt,
+    id: r.id,
+    shareId: r.shareId,
+    title: r.title,
+    ...(isStudioReport(r) ? { template: r.template, agency: r.agency } : { kind: r.kind }),
+    projectId: r.projectId ?? null,
+    published: r.published,
+    updatedAt: r.updatedAt,
   };
   // The index is one shared document, so rewriting it on every autosave would let two people editing different
   // reports overwrite each other's rows. Skip the write when only the timestamp moved, and only slightly.
-  const old = rows.find((r) => r.id === doc.id);
-  const same =
-    old && old.title === row.title && old.published === row.published && old.shareId === row.shareId && old.kind === row.kind && (old.projectId ?? null) === row.projectId;
+  const old = rows.find((x) => x.id === r.id);
+  const same = old && JSON.stringify({ ...old, updatedAt: "" }) === JSON.stringify({ ...row, updatedAt: "" });
   if (same && Date.parse(row.updatedAt) - Date.parse(old.updatedAt) < INDEX_REFRESH_MS) return;
-  await writeJson(INDEX_PATH, [row, ...rows.filter((r) => r.id !== doc.id)].slice(0, 500));
+  await writeJson(INDEX_PATH, [row, ...rows.filter((x) => x.id !== r.id)].slice(0, 500));
 }
 
 export async function listReports(projectId?: string): Promise<ReportIndexRow[]> {
@@ -115,165 +72,103 @@ export async function listReports(projectId?: string): Promise<ReportIndexRow[]>
   return projectId ? rows.filter((r) => r.projectId === projectId) : rows;
 }
 
-/** Write a document, its public-link pointer (once) and its index row. */
-async function persist(doc: ReportDocument): Promise<ReportDocument> {
-  const shareId = doc.shareId ?? newShareId();
-  const next: ReportDocument = { ...doc, shareId };
-  await writeJson(reportPath(next.id), next);
-  if (!doc.shareId) await writeJson(sharePath(shareId), { id: next.id });
-  await writeIndexRow(next);
-  return next;
+async function persist<R extends SavedReport>(r: R): Promise<R> {
+  await writeJson(reportPath(r.id), r);
+  await writeIndexRow(r);
+  return r;
 }
 
-export async function getReport(id: string): Promise<ReportDocument | null> {
+export async function getReport(id: string): Promise<SavedReport | null> {
   if (!ID_RE.test(id)) return null;
-  const doc = await readJson<ReportDocument>(reportPath(id));
-  // Reports saved before public links had their own id get one the first time they are opened. They come back as
+  const r = await readJson<SavedReport>(reportPath(id));
+  if (!r || r.shareId) return r;
+  // Reports saved before client links had their own id get one the first time they are opened. They come back as
   // drafts, because "published" was only their default then.
-  return doc && !doc.shareId ? persist({ ...doc, published: false }) : doc;
+  const next = { ...r, shareId: newShareId(), published: false } as SavedReport;
+  await writeJson(sharePath(next.shareId!), { id: next.id });
+  return persist(next);
 }
 
-/** The report behind a public link, or null when the link is unknown or the report is still a draft. */
-export async function getSharedReport(shareId: string): Promise<ReportDocument | null> {
+export const getSource = async (id: string) => (ID_RE.test(id) ? readJson<ReportSource>(sourcePath(id)) : null);
+
+/** The report behind a client link, or null when the link is unknown or the report is still a draft. */
+export async function getSharedReport(shareId: string): Promise<SavedReport | null> {
   if (!ID_RE.test(shareId)) return null;
   const pointer = await readJson<{ id: string }>(sharePath(shareId));
-  if (!pointer || !ID_RE.test(pointer.id)) return null;
-  const doc = await readJson<ReportDocument>(reportPath(pointer.id));
-  return doc?.published ? doc : null;
-}
-
-const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
-
-function coerceTheme(v: unknown): ReportTheme {
-  const t = (v ?? {}) as Record<string, unknown>;
-  const brandKey = str(t.brandKey, 40) || "artemis";
-  return { brandKey, accent: t.accent ? str(t.accent, 60) : undefined };
-}
-
-export interface SaveReportInput {
-  title?: unknown;
-  subtitle?: unknown;
-  theme?: unknown;
-  blocks?: unknown;
-  projectId?: unknown;
-  published?: unknown;
-}
-
-/**
- * Save an editor's changes to an existing report. Everything goes through the document-model validators; a field
- * that is left out keeps its stored value. Returns null when the report doesn't exist (e.g. it was deleted).
- */
-export async function updateReport(id: string, input: SaveReportInput): Promise<ReportDocument | null> {
-  const existing = await getReport(id);
-  if (!existing) return null;
-  return persist({
-    ...existing,
-    title: str(input.title, 300) || existing.title,
-    subtitle: input.subtitle !== undefined ? str(input.subtitle, 500) || undefined : existing.subtitle,
-    theme: input.theme !== undefined ? coerceTheme(input.theme) : existing.theme,
-    blocks: input.blocks !== undefined ? sanitizeBlocks(coerceBlocks(input.blocks)) : existing.blocks,
-    projectId: input.projectId !== undefined ? str(input.projectId, 60) || null : (existing.projectId ?? null),
-    published: input.published !== undefined ? input.published === true : existing.published,
-    updatedAt: new Date().toISOString(),
-  });
+  const r = pointer && ID_RE.test(pointer.id) ? await readJson<SavedReport>(reportPath(pointer.id)) : null;
+  return r?.published ? r : null;
 }
 
 export interface NewReport {
   title: string;
-  subtitle?: string;
-  kind: ReportKind;
-  brandKey: string;
-  blocks: Block[];
-  projectId?: string | null;
+  template: TemplateId;
+  agency: Agency;
+  projectId: string | null;
+  source: ReportSource;
 }
 
-/** Store a new report. It starts as a draft: nothing is public until someone publishes it. */
-export async function createReport(input: NewReport): Promise<ReportDocument> {
+/** Store a new report. It starts as a draft, with whatever Semrush data its project already has. */
+export async function createReport(input: NewReport): Promise<StudioReport> {
   const now = new Date().toISOString();
-  return persist({
-    id: newReportId(),
-    version: REPORT_DOCUMENT_VERSION,
-    kind: input.kind,
-    title: str(input.title, 300) || "Untitled report",
-    subtitle: str(input.subtitle, 500) || undefined,
-    theme: coerceTheme({ brandKey: input.brandKey }),
-    blocks: sanitizeBlocks(coerceBlocks(input.blocks)),
-    projectId: str(input.projectId, 60) || null,
+  const projectId = input.projectId && /^[A-Za-z0-9_]{4,60}$/.test(input.projectId) ? input.projectId : null;
+  const report: StudioReport = {
+    format: "template",
+    id: newId(),
+    shareId: newShareId(),
+    title: input.title.slice(0, 200) || "Untitled report",
+    projectId,
+    template: input.template,
+    agency: input.agency,
+    details: {},
+    semrush: projectId ? await getFill(`project-${projectId}`) : null,
+    edits: {},
     published: false,
     createdAt: now,
     updatedAt: now,
+  };
+  await writeJson(sourcePath(report.id), input.source);
+  await writeJson(sharePath(report.shareId), { id: report.id });
+  return persist(report);
+}
+
+/**
+ * What the editor sends. A field left out keeps its stored value. `semrush` is "latest" or null: added data is read from
+ * where it was made, never taken from the browser, so its figures are the calculated ones.
+ */
+export type ReportChanges = Partial<Record<"title" | "template" | "agency" | "details" | "edits" | "published" | "semrush", unknown>>;
+
+/** Save changes. Null when the report no longer exists. A report from the block editor can only be renamed or (un)published. */
+export async function updateReport(id: string, c: ReportChanges): Promise<SavedReport | null> {
+  const r = await getReport(id);
+  if (!r) return null;
+  const common = {
+    title: typeof c.title === "string" && c.title.trim() ? c.title.trim().slice(0, 200) : r.title,
+    published: c.published === undefined ? r.published : c.published === true,
+    updatedAt: new Date().toISOString(),
+  };
+  if (!isStudioReport(r)) return persist({ ...r, ...common });
+  return persist({
+    ...r,
+    ...common,
+    template: isTemplate(c.template) ? c.template : r.template,
+    agency: AGENCIES.includes(c.agency as Agency) ? (c.agency as Agency) : r.agency,
+    details: c.details === undefined ? r.details : coerceDetails(c.details),
+    edits: c.edits === undefined ? r.edits : coerceEdits(c.edits),
+    semrush: c.semrush === undefined ? r.semrush : c.semrush === null ? null : await getFill(dataOwner(r)),
   });
 }
 
-/** Delete a report with its public link and every dataset uploaded to it. */
+/** Delete a report with its source, its client link and any data uploaded to it alone. */
 export async function deleteReport(id: string): Promise<void> {
   if (!ID_RE.test(id)) return;
-  const doc = await readJson<ReportDocument>(reportPath(id));
-  const datasets = (await readJson<ReportDatasetMeta[]>(datasetIndexPath(id))) ?? [];
+  const r = await readJson<SavedReport>(reportPath(id));
+  const old = r && !isStudioReport(r) ? ((await readJson<Array<{ id: string }>>(oldDataIndex(id))) ?? []) : [];
   await deleteJson([
     reportPath(id),
-    ...(doc?.shareId ? [sharePath(doc.shareId)] : []),
-    ...(datasets.length ? [datasetIndexPath(id), ...datasets.map((d) => datasetPath(id, d.id))] : []),
+    ...(r?.shareId ? [sharePath(r.shareId)] : []),
+    ...(r && isStudioReport(r) ? [sourcePath(id)] : []),
+    ...(old.length ? [oldDataIndex(id), ...old.map((d) => `pitch/reports/${id}/data/${d.id}.json`)] : []),
   ]);
-  const rows = await readIndex();
-  await writeJson(INDEX_PATH, rows.filter((r) => r.id !== id));
-}
-
-/* ------------------------------------------------------------------ *
- * Datasets (CSV / published Google Sheet) attached to a report
- * ------------------------------------------------------------------ */
-
-const datasetPath = (reportId: string, datasetId: string) => `pitch/reports/${reportId}/data/${datasetId}.json`;
-const datasetIndexPath = (reportId: string) => `pitch/reports/${reportId}/data/_index.json`;
-
-export interface ReportDataset {
-  id: string;
-  reportId: string;
-  /** Where it came from. */
-  source: "csv" | "googlesheet";
-  name: string;
-  /** For googlesheet: the original published URL, kept for re-sync. */
-  sourceUrl?: string;
-  columns: string[];
-  rows: (string | number | null)[][];
-  rowCount: number;
-  createdAt: string;
-}
-
-export interface ReportDatasetMeta {
-  id: string;
-  source: ReportDataset["source"];
-  name: string;
-  sourceUrl?: string;
-  columns: string[];
-  rowCount: number;
-  createdAt: string;
-}
-
-const toMeta = (d: ReportDataset): ReportDatasetMeta => ({
-  id: d.id,
-  source: d.source,
-  name: d.name,
-  sourceUrl: d.sourceUrl,
-  columns: d.columns,
-  rowCount: d.rowCount,
-  createdAt: d.createdAt,
-});
-
-export async function saveDataset(d: ReportDataset): Promise<ReportDatasetMeta> {
-  await writeJson(datasetPath(d.reportId, d.id), d);
-  const idx = (await readJson<ReportDatasetMeta[]>(datasetIndexPath(d.reportId))) ?? [];
-  const next = [toMeta(d), ...idx.filter((r) => r.id !== d.id)].slice(0, 50);
-  await writeJson(datasetIndexPath(d.reportId), next);
-  return toMeta(d);
-}
-
-export async function listDatasets(reportId: string): Promise<ReportDatasetMeta[]> {
-  if (!ID_RE.test(reportId)) return [];
-  return (await readJson<ReportDatasetMeta[]>(datasetIndexPath(reportId))) ?? [];
-}
-
-export async function getDataset(reportId: string, datasetId: string): Promise<ReportDataset | null> {
-  if (!ID_RE.test(reportId) || !ID_RE.test(datasetId)) return null;
-  return readJson<ReportDataset>(datasetPath(reportId, datasetId));
+  if (r && isStudioReport(r) && !r.projectId) await deleteOwnerData(`report-${id}`);
+  await writeJson(INDEX_PATH, (await readIndex()).filter((x) => x.id !== id));
 }

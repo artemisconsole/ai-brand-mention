@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Panel } from "@/components/tracking/ui";
 import { StudioReports } from "@/components/report-builder/StudioReports";
 import { ReportLauncher } from "./ReportLauncher";
+import { SemrushData } from "./SemrushData";
 import type { PitchProject } from "@/lib/pitch/projects";
 import type { RunRecord } from "@/lib/pitch/runs";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
@@ -84,6 +85,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const hadPastedMatrix = Boolean(draft?.id && projects?.find((p) => p.id === draft.id)?.keywordMatrixTsv);
 
   function openDraft(d: Draft) {
     setError(null);
@@ -198,7 +200,8 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
       if (!r.ok) throw new Error(d.error ?? "Save failed");
       await load();
       setDraft(null);
-      if (selected && d?.id === selected.id) setSelected(d as PitchProject);
+      // A new project opens on its own page, where the next steps are: upload Semrush files and run it.
+      if (!draft.id || selected?.id === d?.id) setSelected(d as PitchProject);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -313,8 +316,14 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
               Service / conversion keywords <span style={{ color: "var(--text-muted)" }}>(one per line, up to 10 — Google SEO ranking is checked for these)</span>
               <textarea value={draft.keywords} onChange={(e) => set({ keywords: e.target.value })} rows={4} placeholder={"luxury halong bay cruise booking\nbest overnight cruise halong bay\nhalong bay cruise price"} className={`${field} font-mono`} style={inputStyle} />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
-              Semrush keyword matrix <span style={{ color: "var(--text-muted)" }}>(paste an Organic Positions export — powers the buyer keyword matrix in the proposal report)</span>
+            {draft.id ? null : (
+              <p className="text-xs md:col-span-2" style={{ color: "var(--text-muted)" }}>
+                Semrush files: create the project first, then upload them on its page.
+              </p>
+            )}
+            {/* The earlier way to add rankings. Shown only where a project still uses it; new data goes in the Semrush data panel. */}
+            {hadPastedMatrix ? <label className="flex flex-col gap-1 text-xs font-medium md:col-span-2" style={{ color: "var(--text-primary)" }}>
+              Pasted keyword matrix <span style={{ color: "var(--text-muted)" }}>(used until this project has rankings from an uploaded Semrush file)</span>
               <textarea
                 value={draft.keywordMatrixTsv}
                 onChange={(e) => set({ keywordMatrixTsv: e.target.value })}
@@ -336,7 +345,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
                   </span>
                 );
               })()}
-            </label>
+            </label> : null}
           </div>
 
           {/* Visual buyer-prompt editor: each prompt is an editable row you can tick, remove, add to, or extend with AI. */}
@@ -476,6 +485,14 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
           ) : null}
         </Panel>
 
+        <Panel title="Semrush data" subtitle="fills rankings, traffic, topics and the forecast in this project's proposals">
+          <SemrushData
+            key={p.id}
+            owner={`project-${p.id}`}
+            client={{ name: p.brandName, domain: p.domain ?? domainOf(p.url) ?? "", industry: p.category, market: p.locations.join(", "), competitors: p.competitors }}
+          />
+        </Panel>
+
         <Panel title="Run history" subtitle="saved reports for this project">
           {runs === null ? (
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading...</p>
@@ -493,7 +510,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
                     {run.totalAnswers} answers · {run.engines.join(" + ")}
                   </span>
                   <span className="ml-auto flex items-center gap-3">
-                    <ReportLauncher input={run.input} projectId={p.id} />
+                    <ReportLauncher input={run.input.category ? run.input : { ...run.input, category: p.category }} projectId={p.id} />
                     <button type="button" onClick={() => void removeRun(run.runId)} className="text-xs hover:underline" style={{ color: "var(--text-muted)" }}>
                       Delete
                     </button>
@@ -504,7 +521,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
           )}
         </Panel>
 
-        <Panel title="Studio reports" subtitle="editable reports for this project, with a link to send the client">
+        <Panel title="Studio reports" subtitle="change the text, then send the client a link or PDF">
           <StudioReports projectId={p.id} />
         </Panel>
       </div>

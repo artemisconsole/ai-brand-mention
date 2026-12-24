@@ -4,6 +4,8 @@ import { computeMetrics, type AnswerRow, type BrandInfo, type PitchMetrics } fro
 import type { Agency, Engine } from "./shared";
 import type { Insight, KeywordMatrix, PitchDetail, ProposalPlan, RoadmapPhase, TrafficAndTopics, TrafficForecast } from "./types";
 import { buildForecast } from "./forecast";
+import { readableDates } from "./reportText";
+import type { SemrushFill } from "./semrush/types";
 
 /**
  * Turns one ChatGPT Mentions brand-mode run into the pitch report's data. It builds the answers/mentions the
@@ -40,6 +42,21 @@ export interface PitchInput {
   proposalPlan?: ProposalPlan | null;
   /** V1 3-phase execution roadmap. */
   roadmap?: RoadmapPhase[] | null;
+  /** The client's industry, from the project. */
+  category?: string;
+  /** Sections filled from uploaded Semrush files. They replace the run's own version of the same section. */
+  semrush?: SemrushFill | null;
+}
+
+/** What a person can correct about a report without touching its data. Empty = as measured. */
+export interface ReportDetails {
+  clientName?: string;
+  domain?: string;
+  market?: string;
+  industry?: string;
+  date?: string;
+  /** Names the AI answers contain that aren't brands (a suburb, a booking site), left out of every figure. */
+  hiddenBrands?: string[];
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -144,7 +161,32 @@ function buildInsight(m: PitchMetrics, brand: string): Insight {
   return { insight, opportunities: opportunities.slice(0, 3) };
 }
 
-export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail | null {
+/**
+ * The forecast from non-brand visits now and non-brand demand, so like meets like. Null while either is unknown, and
+ * when the site already gets more visits than that demand would bring: the model then has no growth to show.
+ */
+export function forecastFrom(t: TrafficAndTopics | null | undefined): TrafficForecast | null {
+  const demand = t?.baseline.totalAddressableDemand;
+  const baseline = t?.baseline.monthlyTrafficNonBrand;
+  if (!demand || baseline == null) return null;
+  const forecast = buildForecast({ baselineOrganic: baseline, addressableVolume: demand });
+  return forecast.months[11].organic > baseline ? forecast : null;
+}
+
+/** Puts uploaded Semrush sections over whatever the run or file had. */
+export function withSemrush(pitch: PitchDetail, fill: SemrushFill | null | undefined): PitchDetail {
+  if (!fill) return pitch;
+  const trafficAndTopics = fill.trafficAndTopics ?? pitch.trafficAndTopics;
+  return {
+    ...pitch,
+    keywordMatrix: fill.keywordMatrix ?? pitch.keywordMatrix,
+    trafficAndTopics,
+    forecast: fill.trafficAndTopics ? forecastFrom(fill.trafficAndTopics) : pitch.forecast,
+    sources: { ...pitch.sources, ...fill.sources },
+  };
+}
+
+export function buildPitchDetail(input: PitchInput, agency: Agency, details: ReportDetails = {}): PitchDetail | null {
   const brand = input.brand.trim();
   if (!brand || !input.leaderboard) return null;
 
@@ -155,7 +197,8 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   const prompts = ordered.map((r) => r.prompt);
 
   // Competitors are the named businesses that aren't the client; the client is tracked by subject match.
-  const src: LeaderboardEntry[] = input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands;
+  const hidden = new Set((details.hiddenBrands ?? []).map(normName));
+  const src: LeaderboardEntry[] = (input.leaderboard.entries.length ? input.leaderboard.entries : input.leaderboard.brands).filter((e) => !hidden.has(normName(e.name)));
   const competitors = src.filter((e) => !matchesBrand(e.name, input.brandTerms) && !matchesBrand(e.brand, input.brandTerms));
   // Favicons come from each brand's domain via Google's favicon service (the proven path — it already renders the
   // citation favicons). Domain priority: the citation the AI gave (real, free) → the GPT-resolved map → the client's
@@ -211,40 +254,38 @@ export function buildPitchDetail(input: PitchInput, agency: Agency): PitchDetail
   const metrics = computeMetrics({ prompts, answers, brands, mentions, targetDomain: targetDomain ?? "" });
   const finishedAt = (input.startedAt && Date.parse(input.startedAt)) || Date.now();
 
-  // GPT-written prose when present; otherwise the computed template.
-  const base = buildInsight(metrics, brand);
+  // Renamed only now: every figure above is counted under the name the answers were searched for.
+  const displayName = details.clientName?.trim() || brand;
+  metrics.target.name = displayName;
+
+  // GPT-written prose when present; otherwise the computed template. It quotes figures, so it is dropped when brands
+  // were taken out and the figures changed.
+  const copy = hidden.size ? undefined : input.copy;
+  const base = buildInsight(metrics, displayName);
   const insight = {
-    insight: input.copy?.insight?.trim() || base.insight,
-    opportunities: input.copy?.opportunities?.length ? input.copy.opportunities.slice(0, 3) : base.opportunities,
+    insight: readableDates(copy?.insight?.trim() || base.insight),
+    opportunities: (copy?.opportunities?.length ? copy.opportunities.slice(0, 3) : base.opportunities).map(readableDates),
   };
 
-  // Deterministic forecast: use the supplied one, otherwise derive it from the traffic baseline when present.
-  const forecast =
-    input.forecast ??
-    (input.trafficAndTopics
-      ? buildForecast({
-          baselineOrganic: input.trafficAndTopics.baseline.monthlyTrafficTotal,
-          addressableVolume: input.trafficAndTopics.baseline.totalAddressableDemand,
-        })
-      : null);
-
-  return {
-    brandName: brand,
-    domain: targetDomain,
+  const pitch: PitchDetail = {
+    brandName: displayName,
+    domain: details.domain?.trim() || targetDomain,
+    dateLabel: details.date?.trim() || undefined,
     agency,
     profile: {
-      category: "",
+      category: details.industry?.trim() || input.category?.trim() || "",
       market: { location: input.locations[0] ?? "", language: "en" },
-      countries: input.locations.length ? input.locations : [],
+      countries: details.market?.trim() ? [details.market.trim()] : input.locations,
       languages: ["en"],
     },
-    report: { metrics, insight, topSources, finishedAt, summary: input.copy?.summary?.trim() || undefined },
+    report: { metrics, insight, topSources, finishedAt, summary: copy?.summary?.trim() ? readableDates(copy.summary.trim()) : undefined },
     techAudit: input.techAudit ?? null,
     keywordRankings: input.keywordRankings ?? null,
     keywordMatrix: input.keywordMatrix ?? null,
     trafficAndTopics: input.trafficAndTopics ?? null,
-    forecast,
+    forecast: input.forecast ?? forecastFrom(input.trafficAndTopics),
     proposalPlan: input.proposalPlan ?? null,
     roadmap: input.roadmap ?? null,
   };
+  return withSemrush(pitch, input.semrush);
 }
