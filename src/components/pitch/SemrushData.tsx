@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/report-builder/api";
 import { decodeFile, readTable, TableError } from "@/lib/pitch/semrush/parse";
-import { FILE_KIND_LABEL, type ClientInfo, type DataFileMeta, type SemrushFill } from "@/lib/pitch/semrush/types";
+import { DATAFORSEO, FILE_KIND_LABEL, type ClientInfo, type DataFileMeta, type SemrushFill } from "@/lib/pitch/semrush/types";
 
 interface Stored {
   files: DataFileMeta[];
@@ -111,6 +111,7 @@ export function SemrushData({
 
   if (!stored) return <p className="text-sm" style={muted}>Loading…</p>;
   const { files, fill: made } = stored;
+  const uploads = files.filter((f) => f.tool !== DATAFORSEO);
   const changed = made && files.some((f) => f.addedAt > made.updatedAt);
   return (
     <div className="flex flex-col gap-3 text-sm" style={{ color: "var(--text-primary)" }}>
@@ -198,7 +199,8 @@ export function SemrushData({
             {busy === "fill" ? "Claude is sorting the keywords…" : made ? "Fill again with Claude" : "Fill with Claude"}
           </button>
           <p className="text-xs" style={muted}>
-            Claude picks and groups the keywords. Every number is added up from your files.
+            Claude picks and groups the keywords. Every number is added up from {uploads.length ? "your files" : "DataForSEO's figures"}.
+            {uploads.length && uploads.length < files.length ? " Your uploads are used instead of the DataForSEO data: two tools never give the same traffic, so they aren't mixed." : ""}
           </p>
         </>
       ) : null}

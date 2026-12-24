@@ -13,7 +13,7 @@ function full(pathname: string): string {
 async function writeAtomic(pathname: string, data: Uint8Array | string): Promise<void> {
   const target = full(pathname);
   await mkdir(path.dirname(target), { recursive: true });
-  const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  const temp = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   await writeFile(temp, data);
   await rename(temp, target);
 }

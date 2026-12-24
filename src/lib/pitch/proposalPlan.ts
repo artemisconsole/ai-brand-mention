@@ -42,6 +42,9 @@ export function buildProposalPlan(pitch: PitchDetail): ProposalPlan {
   const m12Total = m12 ? m12.organic + m12.aiSearch : 0;
   const yearOne = forecast ? forecastCumulative(forecast).total : 0;
   const enquiries = forecast?.commercialImpact.month12Enquiries ?? 0;
+  const growth = forecast?.growth;
+  const extraM6 = m6Total - (m6?.baseline ?? 0);
+  const extraM12 = m12Total - (m12?.baseline ?? 0);
 
   const first = target?.firstListed ?? 0;
   const branded = traffic?.baseline.brandedSharePct ?? 0;
@@ -75,8 +78,10 @@ export function buildProposalPlan(pitch: PitchDetail): ProposalPlan {
     {
       act: "03 · Projected Results",
       subtitle: "Here’s what success looks like",
-      headlineStat: m12Total ? `${fmt(m12Total)} visits/mo · ~${fmt(enquiries)} enquiries/mo` : "A clear 12-month growth path",
-      body: forecast
+      headlineStat: growth ? `+${fmt(growth.conservative.yearExtra)} to +${fmt(growth.optimistic.yearExtra)} visits in year one` : m12Total ? `${fmt(m12Total)} visits/mo · ~${fmt(enquiries)} enquiries/mo` : "A clear 12-month growth path",
+      body: growth
+        ? `On top of today’s ${fmt(forecast!.baselineMonthly)} organic visits a month, the conservative case adds ${fmt(extraM6)} visits in Month 6 and ${fmt(extraM12)} in Month 12, from keywords ${pitch.brandName} doesn’t rank for yet and from AI Search.`
+        : forecast
         ? `Conservative Top 5–10 CTR modelling projects ${fmt(m6Total)} visits/mo by Month 6 and ${fmt(m12Total)} visits/mo by Month 12 (${fmt(m12?.organic ?? 0)} Organic + ${fmt(m12?.aiSearch ?? 0)} AI Search), totalling ~${fmt(yearOne)} Year-1 visits.`
         : "A conservative 12-month projection of organic and AI-search visits, modelled from addressable demand and realistic click-through.",
     },
@@ -125,8 +130,8 @@ export function buildProposalPlan(pitch: PitchDetail): ProposalPlan {
     milestones: [
       { month: "M1", title: "Baseline locked", detail: "Technical blockers fixed, tracking live" },
       { month: "M3", title: "Hubs shipped", detail: "P1 topic hubs & entity architecture in place" },
-      { month: "M6", title: m6Total ? `~${fmt(m6Total)} visits/mo` : "Momentum", detail: "Rankings maturing, citations building" },
-      { month: "M12", title: m12Total ? `~${fmt(m12Total)} visits/mo` : "Compounding", detail: enquiries ? `~${fmt(enquiries)} enquiries/mo` : "Authority & conversion compounding" },
+      { month: "M6", title: growth ? `+${fmt(extraM6)} visits/mo` : m6Total ? `~${fmt(m6Total)} visits/mo` : "Momentum", detail: "Rankings maturing, citations building" },
+      { month: "M12", title: growth ? `+${fmt(extraM12)} visits/mo` : m12Total ? `~${fmt(m12Total)} visits/mo` : "Compounding", detail: enquiries ? `~${fmt(enquiries)} ${growth ? "extra " : ""}enquiries/mo` : "Authority & conversion compounding" },
     ],
   };
 

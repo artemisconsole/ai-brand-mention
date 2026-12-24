@@ -261,7 +261,7 @@ export function PitchReport({ pitch, actions, edits = {}, editable = false }: { 
   const failed = m.failed.chatgpt + m.failed.google_ai;
   const method =
     pitch.prose?.methodology ??
-    `${m.prompts} unbranded buyer prompts were each asked once on ChatGPT${google ? " and on Google AI Overview" : ""}${market ? ` from ${market}` : ""} on ${date}. ChatGPT answered ${m.answered.chatgpt} prompts${google ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}${failed > 0 ? `; ${failed} answers couldn't be fetched and are left out` : ""}. Visibility is the share of answers that name a brand; share of voice is a brand's share of all brand mentions. AI answers change from one asking to the next, so this is a snapshot, not a ranking.`;
+    `${m.prompts} unbranded buyer prompts${market ? ` for ${market}` : ""} were each asked once on ChatGPT${google ? " and on Google AI Overview" : ""} on ${date}. ChatGPT answered ${m.answered.chatgpt} prompts${google ? `; Google showed an AI Overview for ${m.answered.google_ai}` : ""}${failed > 0 ? `; ${failed} answers couldn't be fetched and are left out` : ""}. Visibility is the share of answers that name a brand; share of voice is a brand's share of all brand mentions. AI answers change from one asking to the next, so this is a snapshot, not a ranking.`;
 
   const style = {
     "--pr-you": theme.you,

@@ -1,4 +1,5 @@
 import { readJson, writeJson } from "../blobJson";
+import type { Market } from "../dataforseo/labs";
 import type { SubjectType } from "../types";
 
 /**
@@ -27,6 +28,8 @@ export interface PitchProject {
    * keyword ranking matrix for every run/report, so the proposal shows real SERP positions instead of an estimate.
    */
   keywordMatrixTsv?: string;
+  /** Countries the automatic run looked at: the one the keywords and forecast are for, then the ones compared. */
+  markets?: Market[];
   createdAt: string;
   updatedAt: string;
 }

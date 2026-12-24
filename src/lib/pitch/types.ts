@@ -156,6 +156,18 @@ export interface TrafficBaseline {
   totalKeywordsRanked: number | null;
   keywordsInTop10: number | null;
   totalAddressableDemand: number | null;
+  /** The part of that demand where the client isn't in Google's top 10 yet. Data from before this was measured has none. */
+  openDemand?: number | null;
+}
+/** The client's organic search traffic in one country. */
+export interface MarketTraffic {
+  country: string;
+  /** The market the keywords and the forecast are for. */
+  main: boolean;
+  brandedTraffic: number;
+  nonBrandedTraffic: number;
+  keywordsRanked: number;
+  keywordsInTop10: number;
 }
 export interface MarketBenchmarkRow {
   name: string;
@@ -196,6 +208,14 @@ export interface TrafficAndTopics {
   marketBenchmark: MarketBenchmarkRow[];
   topicClusters: TopicCluster[];
   topicExecutionPillars?: TopicExecutionPillar[];
+  /** Search interest per calendar month, January first, where 1 is an average month. */
+  seasonality?: number[];
+  /** Organic visits in past months, oldest first ("2026-01"). */
+  history?: Array<{ month: string; visits: number }>;
+  /** Two or more countries compared, the main one first. */
+  markets?: MarketTraffic[];
+  /** The month the figures are from ("2026-12"). */
+  asOf?: string;
   /** True when the traffic figures are AI estimates rather than measured (shown as a caveat). */
   estimated?: boolean;
   mock?: boolean;
@@ -215,8 +235,32 @@ export interface ForecastAssumptions {
 }
 export interface ForecastMonth {
   label: string;
+  /** Conservative, like aiSearch. */
   organic: number;
   aiSearch: number;
+  /** Only in a growth forecast: the calendar month ("Jan"), visits without the work, and the optimistic total. */
+  month?: string;
+  baseline?: number;
+  optimistic?: number;
+  /** The organic part of the optimistic total. */
+  optimisticOrganic?: number;
+}
+export interface ForecastScenario {
+  /** Share of the open searches that reach page one within 12 months, and the click rate there. */
+  coveragePct: number;
+  ctrPct: number;
+  /** New visits a month (organic + AI search) by month 12, before seasonality. */
+  newVisits: number;
+  /** Visits over the 12 months, and how many of them wouldn't come without the work. */
+  yearTotal: number;
+  yearExtra: number;
+}
+/** The two levels of a growth forecast: what the site gets now, plus keywords it doesn't rank for yet. */
+export interface ForecastGrowth {
+  conservative: ForecastScenario;
+  optimistic: ForecastScenario;
+  yearBaseline: number;
+  seasonal: boolean;
 }
 export interface CommercialImpact {
   enquiryConversionRatePct: number;
@@ -230,6 +274,8 @@ export interface TrafficForecast {
   /** Exactly 12 months, M1..M12. */
   months: ForecastMonth[];
   commercialImpact: CommercialImpact;
+  /** Absent on forecasts made with the first model (demand × reach × CTR, ignoring current traffic). */
+  growth?: ForecastGrowth;
 }
 
 export interface NarrativePillar {

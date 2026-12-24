@@ -3,6 +3,8 @@
  * from a run, an imported file and any Semrush data. The shape started from schema/proposal-data.schema.json.
  */
 
+import type { ForecastGrowth, MarketTraffic } from "../types";
+
 export interface ProposalMeta {
   clientName: string;
   clientMonogram?: string;
@@ -126,6 +128,8 @@ export interface ProposalTrafficAndTopics {
   baseline: ProposalBaseline;
   marketBenchmark: ProposalBenchmarkRow[];
   topicClusters: ProposalTopicCluster[];
+  /** The client's traffic per country, main market first. Only with two or more. */
+  markets?: MarketTraffic[];
   /** The figures are a model's estimate, not measured: every card that shows them says so. */
   estimated?: boolean;
 }
@@ -133,6 +137,9 @@ export interface ProposalForecastMonth {
   label: string;
   organic: number;
   aiSearch: number;
+  month?: string;
+  baseline?: number;
+  optimistic?: number;
 }
 export interface ProposalForecastPhase {
   kicker: string;
@@ -155,6 +162,8 @@ export interface ProposalForecast {
   };
   phases: ProposalForecastPhase[];
   estimated?: boolean;
+  /** Two levels on top of current traffic. Absent on forecasts made with the first model. */
+  growth?: ForecastGrowth;
 }
 export interface ProposalAuditIssue {
   priority: "P1" | "P2" | "P3";

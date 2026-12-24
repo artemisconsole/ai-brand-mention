@@ -16,11 +16,12 @@ import { UsageView } from "@/components/chatgpt/UsageView";
 import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
+import { ServerKeysPanel } from "@/components/pitch/AutoRun";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
 import { StudioView } from "@/components/report-builder/StudioView";
+import { reportFacts } from "@/lib/pitch/reportFacts";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
-import type { PitchDetail, TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
-import { reportDate } from "@/lib/pitch/reportText";
+import type { TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
 import type { PitchProject } from "@/lib/pitch/projects";
 import { useMentionsSettings } from "@/components/chatgpt/settings";
@@ -143,30 +144,6 @@ const initialState: RunState = {
   trafficAndTopics: null,
   keywordMatrix: null,
 };
-
-/** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
-function reportFacts(detail: PitchDetail) {
-  const m = detail.report!.metrics;
-  const t = m.target;
-  const asP = (v: number) => `${Math.round(v * 100)}%`;
-  return {
-    brand: detail.brandName,
-    location: detail.profile.countries.join(", ") || null,
-    date: reportDate(detail),
-    totalAiAnswers: m.totalAnswered,
-    brandVisibility: asP(t.visibility),
-    brandRank: m.targetRank,
-    brandsNamed: m.brands.length,
-    brandShareOfVoice: asP(t.shareOfVoice),
-    engines: {
-      chatgpt: { answers: m.answered.chatgpt, brandVisibility: asP(t.byEngine.chatgpt) },
-      googleAiOverview: { answers: m.answered.google_ai, brandVisibility: asP(t.byEngine.google_ai) },
-    },
-    competitors: m.brands.filter((b) => !b.isTarget).slice(0, 6).map((b) => ({ name: b.name, visibility: asP(b.visibility), shareOfVoice: asP(b.shareOfVoice) })),
-    gapPrompts: (m.gaps ?? []).slice(0, 8).map((g) => ({ prompt: g.prompt, namedInstead: g.named.map((n) => n.name) })),
-    topCitedSites: detail.report!.topSources.slice(0, 8).map((s) => ({ domain: s.domain, answers: s.count })),
-  };
-}
 
 /** Optional paste box: a Semrush "Organic positions" export (TSV) becomes the buyer keyword ranking matrix. */
 function KeywordMatrixPaste({
@@ -650,6 +627,7 @@ export function ChatGptTab() {
       ) : null}
       {view === "settings" ? (
         <div className="flex flex-col gap-4">
+          <ServerKeysPanel />
           <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} anthropicApiKey={anthropicApiKey} setAnthropicApiKey={setAnthropicApiKey} serverKey={Boolean(settings?.serverKey)} />
           <SettingsView settings={settings} save={save} />
         </div>

@@ -248,7 +248,7 @@ export function renderProposalV1(agency: Agency, data: ProposalData, options: Re
             label: "Traffic Growth Forecast (SEO + AI Search)",
             body: data.forecast
               ? `
-  ${pageHeading(c, "forecast.page", "6–12 month projected traffic growth", "Conservative traffic ramp modelled from keyword search volume multiplied by achievable Top 5–10 CTR, plus incremental AI Search citations.")}
+  ${pageHeading(c, "forecast.page", "6–12 month projected traffic growth", data.forecast.growth ? "Current organic traffic plus new visits from keywords the site doesn't rank for yet, in a conservative and an optimistic case." : "Conservative traffic ramp modelled from keyword search volume multiplied by achievable Top 5–10 CTR, plus incremental AI Search citations.")}
   ${forecastBlocks(c, data.forecast)}`
               : needsData(c, "forecast"),
           },

@@ -3,7 +3,7 @@ import type { AnalysisSummary, Leaderboard, LeaderboardEntry, PromptResult, Subj
 import { computeMetrics, type AnswerRow, type BrandInfo, type PitchMetrics } from "./metrics";
 import type { Agency, Engine } from "./shared";
 import type { Insight, KeywordMatrix, PitchDetail, ProposalPlan, RoadmapPhase, TrafficAndTopics, TrafficForecast } from "./types";
-import { buildForecast } from "./forecast";
+import { buildForecast, buildGrowthForecast } from "./forecast";
 import { readableDates } from "./reportText";
 import type { SemrushFill } from "./semrush/types";
 
@@ -161,16 +161,26 @@ function buildInsight(m: PitchMetrics, brand: string): Insight {
   return { insight, opportunities: opportunities.slice(0, 3) };
 }
 
+const nextMonth = (asOf: string) => {
+  const [year, month] = asOf.split("-").map(Number);
+  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+};
+
 /**
- * The forecast from non-brand visits now and non-brand demand, so like meets like. Null while either is unknown, and
- * when the site already gets more visits than that demand would bring: the model then has no growth to show.
+ * The forecast that fits the data. With the client's positions known: current traffic plus the keywords it doesn't rank
+ * for yet. Older data only has total demand, so it keeps the first model and the figures its reports already show:
+ * null when the site already gets more non-brand visits than that demand would bring.
  */
 export function forecastFrom(t: TrafficAndTopics | null | undefined): TrafficForecast | null {
-  const demand = t?.baseline.totalAddressableDemand;
-  const baseline = t?.baseline.monthlyTrafficNonBrand;
-  if (!demand || baseline == null) return null;
-  const forecast = buildForecast({ baselineOrganic: baseline, addressableVolume: demand });
-  return forecast.months[11].organic > baseline ? forecast : null;
+  const b = t?.baseline;
+  if (!b) return null;
+  if (b.openDemand !== undefined) {
+    const now = b.monthlyTrafficTotal ?? b.monthlyTrafficNonBrand;
+    return now === null || !b.openDemand ? null : buildGrowthForecast({ baselineOrganic: now, openVolume: b.openDemand, startMonth: t.asOf ? nextMonth(t.asOf) : null, seasonality: t.seasonality });
+  }
+  if (!b.totalAddressableDemand || b.monthlyTrafficNonBrand == null) return null;
+  const forecast = buildForecast({ baselineOrganic: b.monthlyTrafficNonBrand, addressableVolume: b.totalAddressableDemand });
+  return forecast.months[11].organic > b.monthlyTrafficNonBrand ? forecast : null;
 }
 
 /** Puts uploaded Semrush sections over whatever the run or file had. */

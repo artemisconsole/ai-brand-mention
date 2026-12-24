@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const agency = AGENCIES.includes(body.agency as Agency) ? (body.agency as Agency) : "hop";
   try {
     const { pitch, template } = readImportedFile(body.file);
-    return Response.json(await createReport({ title: defaultTitle(pitch.brandName, template), template, agency, projectId: typeof body.projectId === "string" ? body.projectId : null, source: { type: "file", pitch } }));
+    return Response.json(await createReport({ title: defaultTitle(pitch.brandName, template), template, agency, projectId: typeof body.projectId === "string" ? body.projectId : null, source: { type: "file", pitch }, useProjectData: !pitch.keywordMatrix && !pitch.trafficAndTopics }));
   } catch (e) {
     if (e instanceof FileFormatError) return Response.json({ error: e.message }, { status: 422 });
     throw e;

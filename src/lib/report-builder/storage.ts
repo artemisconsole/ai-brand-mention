@@ -105,6 +105,8 @@ export interface NewReport {
   agency: Agency;
   projectId: string | null;
   source: ReportSource;
+  /** False when the source has its own keyword data, which the project's must not replace. */
+  useProjectData?: boolean;
 }
 
 /** Store a new report. It starts as a draft, with whatever Semrush data its project already has. */
@@ -120,7 +122,7 @@ export async function createReport(input: NewReport): Promise<StudioReport> {
     template: input.template,
     agency: input.agency,
     details: {},
-    semrush: projectId ? await getFill(`project-${projectId}`) : null,
+    semrush: projectId && input.useProjectData !== false ? await getFill(`project-${projectId}`) : null,
     edits: {},
     published: false,
     createdAt: now,

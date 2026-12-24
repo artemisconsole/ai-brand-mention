@@ -3,10 +3,9 @@
  * up what the files say about them. Same files and same sorting give the same report. Pure.
  */
 
-import { FORECAST_DEFAULTS } from "../forecast";
 import { classifyIntent, cleanDomain } from "../keywordMatrix";
-import type { BuyerIntent, KeywordMatrix, MarketBenchmarkRow, TopicCluster, TopicPriority, TrafficAndTopics } from "../types";
-import { FILE_KIND_LABEL, type ClientInfo, type DataFile, type SemrushFill } from "./types";
+import type { BuyerIntent, KeywordMatrix, MarketBenchmarkRow, MarketTraffic, TopicCluster, TopicPriority, TrafficAndTopics } from "../types";
+import { DATAFORSEO, FILE_KIND_LABEL, type ClientInfo, type DataFile, type FillExtras, type KeywordRow, type SemrushFill, type SortedKeyword } from "./types";
 
 /** How many keywords Claude reads: the ones with the most searches. */
 export const MAX_CANDIDATES = 600;
@@ -56,7 +55,10 @@ const clientSite = (sites: Iterable<string>, client: ClientInfo) => [...sites].f
 /** Every keyword in the files with its volume, most searched first. */
 export function candidates(files: DataFile[], client: ClientInfo): { list: Candidate[]; total: number } {
   const volume = new Map<string, number>();
-  for (const f of files) for (const [keyword, v] of f.content.keywords) if (v) volume.set(keyword, Math.max(volume.get(keyword) ?? 0, v));
+  // A fetched competitor file holds everything that site ranks for, down to position 100. Only what it ranks well for
+  // says something about this market.
+  const weak = (f: DataFile, [, , , , ranks]: KeywordRow) => f.tool === DATAFORSEO && f.kind === "positions" && !sameSite(f.content.sites[0], cleanDomain(client.domain)) && !(ranks[0] && ranks[0] <= 20);
+  for (const f of files) for (const row of f.content.keywords) if (row[1] && !weak(f, row)) volume.set(row[0], Math.max(volume.get(row[0]) ?? 0, row[1]));
   const ranks = rankings(files);
   const mine = ranks.get(clientSite(ranks.keys(), client) ?? "");
   const list = [...volume]
@@ -90,29 +92,41 @@ function shares(values: number[]): number[] {
   return out;
 }
 
+/**
+ * How search interest for these keywords moves through the year: 12 factors around 1, January first. Null unless monthly
+ * figures cover at least half of the demand.
+ */
+export function seasonOf(files: DataFile[], keywords: Candidate[]): number[] | null {
+  const monthly = new Map<string, number[]>();
+  for (const f of files) for (const [keyword, , , , , m] of f.content.keywords) if (m?.length === 12) monthly.set(keyword, m);
+  const known = keywords.filter((k) => monthly.has(k.keyword));
+  if (add(known.map((k) => k.volume)) * 2 < add(keywords.map((k) => k.volume))) return null;
+  const sums = Array.from({ length: 12 }, (_, i) => add(known.map((k) => monthly.get(k.keyword)![i])));
+  const mean = add(sums) / 12;
+  return mean > 0 ? sums.map((s) => Math.round((s / mean) * 1000) / 1000) : null;
+}
+
 const niceName = (domain: string) => {
   const label = domain.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 };
 
-export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sorting, pool: { list: Candidate[]; total: number }, now: string): SemrushFill {
-  const notes: string[] = [];
-  const domain = cleanDomain(client.domain);
-  const siteInfo = (site: string) => sorting.sites.find((s) => sameSite(cleanDomain(s.domain), site));
-  const nameOf = (site: string) => (sameSite(site, domain) ? client.name : siteInfo(site)?.name || niceName(site));
-  const isBranded = (site: string) => brandTest([...(siteInfo(site)?.brandTerms ?? []), nameOf(site), site.split(".")[0]]);
-  const clientBranded = isBranded(domain);
-  const byId = new Map(pool.list.map((k) => [k.id, k]));
-  const on = new Date(now).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const cite = (used: DataFile[]) => `${[...new Set(used.map((f) => [f.tool, f.kind === "unknown" ? f.name : FILE_KIND_LABEL[f.kind]].filter(Boolean).join(" ")))].join(", ")} (files added ${on})`;
+/** The words that name a site's brand: Claude's list, its name and its domain. */
+function brandTerms(site: string, client: ClientInfo, sorting: Sorting): string[] {
+  const info = sorting.sites.find((s) => sameSite(cleanDomain(s.domain), site));
+  return [...(info?.brandTerms ?? []), sameSite(site, cleanDomain(client.domain)) ? client.name : info?.name || niceName(site), site.split(".")[0]];
+}
 
-  /* Topics: each keyword counts once, and never the client's own name */
+/** Claude's topics with their keywords, biggest first. Each keyword counts once, and never one with the client's own name. */
+function topicGroups(client: ClientInfo, sorting: Sorting, pool: { list: Candidate[] }) {
+  const own = brandTest(brandTerms(cleanDomain(client.domain), client, sorting));
+  const byId = new Map(pool.list.map((k) => [k.id, k]));
   const used = new Set<number>();
-  const groups = sorting.topics
+  return sorting.topics
     .map((t) => {
       const list = t.keywordIds.flatMap((id) => {
         const k = byId.get(id);
-        if (!k || used.has(id) || clientBranded(k.keyword)) return [];
+        if (!k || used.has(id) || own(k.keyword)) return [];
         used.add(id);
         return [k];
       });
@@ -120,6 +134,29 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
     })
     .filter((g) => g.list.length)
     .slice(0, 6);
+}
+
+/** Every keyword behind the topics, for people who want the list itself. */
+export function sortedKeywords(files: DataFile[], client: ClientInfo, sorting: Sorting, pool: { list: Candidate[] }): SortedKeyword[] {
+  const monthly = new Map(files.flatMap((f) => f.content.keywords.flatMap((k) => (k[5] ? [[k[0], k[5]] as const] : []))));
+  return topicGroups(client, sorting, pool).flatMap((g) => g.list.map((k) => ({ topic: g.t.name, keyword: k.keyword, volume: k.volume, position: k.position, ...(monthly.has(k.keyword) ? { monthly: monthly.get(k.keyword) } : {}) })));
+}
+
+export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sorting, pool: { list: Candidate[]; total: number }, now: string, extras: FillExtras = {}): SemrushFill {
+  const notes: string[] = [];
+  const domain = cleanDomain(client.domain);
+  const siteInfo = (site: string) => sorting.sites.find((s) => sameSite(cleanDomain(s.domain), site));
+  const nameOf = (site: string) => (sameSite(site, domain) ? client.name : siteInfo(site)?.name || niceName(site));
+  const isBranded = (site: string) => brandTest(brandTerms(site, client, sorting));
+  const clientBranded = isBranded(domain);
+  const byId = new Map(pool.list.map((k) => [k.id, k]));
+  const on = new Date(now).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const cite = (used: DataFile[]) => {
+    const names = [...new Set(used.map((f) => (f.tool === DATAFORSEO ? DATAFORSEO : [f.tool, f.kind === "unknown" ? f.name : FILE_KIND_LABEL[f.kind]].filter(Boolean).join(" "))))];
+    return `${names.join(", ")} (${names.every((n) => n === DATAFORSEO) ? "" : "files added "}${on})`;
+  };
+
+  const groups = topicGroups(client, sorting, pool);
   const pct = shares(groups.map((g) => add(g.list.map((k) => k.volume))));
   const topicClusters: TopicCluster[] = groups
     .map((g, i) => ({
@@ -140,22 +177,29 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
   }
 
   /* Organic traffic: one Organic Positions file per site */
-  const positions = files.filter((f) => f.kind === "positions" && f.content.keywords.some((k) => k[3] !== null));
-  const traffic = new Map<string, { branded: number; other: number; ranked: number; top10: number }>();
+  const positions = files.filter((f) => f.kind === "positions" && (f.content.totals || f.content.keywords.some((k) => k[3] !== null)));
+  const measure = (site: string, content: DataFile["content"]) => {
+    const isOwn = isBranded(site);
+    const best = new Map<string, number>();
+    let own = 0;
+    let other = 0;
+    for (const [keyword, , , visits, ranks] of content.keywords) {
+      if (isOwn(keyword)) own += visits ?? 0;
+      else other += visits ?? 0;
+      if (ranks[0]) best.set(keyword, Math.min(best.get(keyword) ?? 101, ranks[0]));
+    }
+    // Rows that stop short of the whole site keep its real total, split the way the listed keywords are.
+    const { totals } = content;
+    const scale = totals && own + other > 0 ? Math.max(1, totals.traffic / (own + other)) : 1;
+    const branded = Math.round(own * scale);
+    return { branded, other: Math.round((own + other) * scale) - branded, ranked: totals?.ranked ?? best.size, top10: totals?.top10 ?? [...best.values()].filter((r) => r <= 10).length };
+  };
+  const traffic = new Map<string, ReturnType<typeof measure>>();
   for (const f of positions) {
     const site = f.content.sites[0];
     if (traffic.has(site)) notes.push(`There are two traffic files for ${site}. Only “${positions.find((p) => p.content.sites[0] === site)!.name}” is used; delete the other to be sure.`);
     if (traffic.has(site)) continue;
-    const branded = isBranded(site);
-    const best = new Map<string, number>();
-    let own = 0;
-    let other = 0;
-    for (const [keyword, , , visits, ranks] of f.content.keywords) {
-      if (branded(keyword)) own += visits ?? 0;
-      else other += visits ?? 0;
-      if (ranks[0]) best.set(keyword, Math.min(best.get(keyword) ?? 101, ranks[0]));
-    }
-    traffic.set(site, { branded: Math.round(own), other: Math.round(other), ranked: best.size, top10: [...best.values()].filter((r) => r <= 10).length });
+    traffic.set(site, measure(site, f.content));
   }
   const mine = traffic.get(clientSite(traffic.keys(), client) ?? "") ?? null;
   const rivals: MarketBenchmarkRow[] = [...traffic]
@@ -182,9 +226,15 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
   if (mine) notes.push(`Organic traffic: ${fmt(visits!)} visits a month to ${domain}, ${fmt(mine.other)} of them from searches that don't name the brand.`);
   else if (files.length) notes.push(`No traffic figures for ${domain || "the client's site"}. Add its Organic Positions export to fill the traffic section and the forecast.`);
 
-  const reachable = Math.round((demand * FORECAST_DEFAULTS.targetTop10CoveragePct * FORECAST_DEFAULTS.blendedCtrPct) / 10_000);
-  if (mine && demand && mine.other >= reachable)
-    notes.push(`No forecast: ${domain} already gets ${fmt(mine.other)} non-brand visits a month, more than the ${fmt(reachable)} this search demand would bring. Add a wider keyword list, such as a Keyword Magic export.`);
+  // Demand the client can still win: relevant searches where it isn't in the top 10. Only known once its positions are.
+  const target = groups.flatMap((g) => g.list);
+  const open = mine && demand ? add(target.filter((k) => !k.position || k.position > 10).map((k) => k.volume)) : null;
+  if (open === 0) notes.push(`No forecast: ${domain} is already in the top 10 for every relevant keyword here. Add a wider keyword list, such as a Keyword Magic export.`);
+  else if (open !== null) notes.push(`Forecast: based on ${fmt(open)} searches a month where ${domain} isn't in Google's top 10 yet.`);
+  const seasonality = seasonOf(files, target);
+  const markets: MarketTraffic[] = mine
+    ? [{ country: extras.mainCountry ?? "", main: true, m: mine }, ...(extras.otherCountries ?? []).map((o) => ({ country: o.country, main: false, m: measure(domain, o.content) }))].map(({ country, main, m }) => ({ country, main, brandedTraffic: m.branded, nonBrandedTraffic: m.other, keywordsRanked: m.ranked, keywordsInTop10: m.top10 }))
+    : [];
 
   const trafficAndTopics: TrafficAndTopics | undefined =
     mine || topicClusters.length
@@ -197,9 +247,14 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
             totalKeywordsRanked: mine?.ranked ?? null,
             keywordsInTop10: mine?.top10 ?? null,
             totalAddressableDemand: demand || null,
+            openDemand: open,
           },
           marketBenchmark,
           topicClusters,
+          ...(seasonality ? { seasonality } : {}),
+          ...(extras.history?.length ? { history: extras.history } : {}),
+          ...(markets.length > 1 ? { markets } : {}),
+          asOf: now.slice(0, 7),
         }
       : undefined;
 

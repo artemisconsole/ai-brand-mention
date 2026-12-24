@@ -53,10 +53,36 @@ report in the Heads On Pillows or Artemis Digital design:
 template or brand, correct the client's details, untick names that aren't competitors, then send the client link or a
 PDF. A report is a draft until its client link is turned on. The link's id never gives away the editor's.
 
+### Automatic runs
+
+**New project** needs a website, a category and a main market. The server then does the rest, with the tab closed:
+
+1. **Setup**: Claude reads the website and works out the brand, seed keywords and buyer prompts.
+2. **Research**: DataForSEO gives the client's rankings and traffic, who competes for the same searches, up to four
+   competitors' rankings, keyword ideas, past months, and the client's traffic in up to three more countries.
+3. **Sorting**: Claude picks and groups keywords by id; `src/lib/pitch/semrush/compute.ts` adds up every figure.
+4. **AI answers**, 5. **audit** (a crawl of up to 100 pages plus the homepage), 6. **proposal**, as a Studio draft.
+
+The code is in `src/lib/pitch/auto`. A run is a JSON document that one function at a time works on. It hands over to a
+fresh function before its time is up, and a run whose function died is picked up the next time someone looks at it.
+DataForSEO answers are kept for 30 days and AI answers for the length of the run, so nothing is paid for twice.
+
+| Variable | For |
+| --- | --- |
+| `TEAM_PASSWORD` | Sign-in for the whole site. **Set this first**: production refuses automatic runs without it, and any key on a server without a password can be spent by anyone with the address. Client links (`/r/…`) stay open |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Setup, sorting and audit; ChatGPT answers and report text |
+| `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Research and the crawl. These are the API login and password |
+| `SERPAPI_API_KEY` | Google AI Overview. Optional |
+| `DATAFORSEO_DAILY_LIMIT_USD` | Stops research for the day at this amount. Default 15 |
+| `CRON_SECRET` | Needed by the daily tracking jobs once there is a team password |
+
+Settings shows which of these the server has. `DATAFORSEO_BASE_URL=https://sandbox.dataforseo.com` tries it with their
+made-up test data, for free.
+
 ### Semrush data
 
-A project's page and the Studio's **Data** tab take Semrush exports as CSV (also Search Console, a pasted table or a
-shared Google Sheet):
+Without DataForSEO, or to use a better export, a project's page and the Studio's **Data** tab take Semrush exports as CSV
+(also Search Console, a pasted table or a shared Google Sheet):
 
 | Export | Fills |
 | --- | --- |
@@ -65,14 +91,22 @@ shared Google Sheet):
 | Keyword Gap | rankings table |
 | Any keyword list with volumes | topics and search demand |
 
-**Fill with Claude** sends the keywords (at most the 600 most searched) to Claude, which picks the relevant ones and
-groups them. It answers with ids only; every total is added up from the files in `src/lib/pitch/semrush/compute.ts`. It
-uses the Claude key from Settings, or `ANTHROPIC_API_KEY` on the server.
+**Fill with Claude** sorts them the same way as an automatic run. It reads at most the 600 most searched keywords, and
+uses the Claude key from Settings, or the server's. Uploads replace DataForSEO's data in the sections; the two are never
+mixed, because no two tools agree on a site's traffic.
 
-A section without data is left out for the client, and the Studio shows what it needs. With an OpenAI key a run also
-estimates traffic and search demand; the report labels those as AI estimates until Semrush data replaces them. The
-forecast starts from non-brand visits, because the search demand it adds is non-brand too. Its formula is in
-`src/lib/pitch/forecast.ts`; `scripts/forecast.mjs` in the Claude Code edition uses the same one.
+A section without data is left out for the client, and the Studio shows what it needs. A run started from the browser with
+an OpenAI key also estimates traffic and search demand; the report labels those as AI estimates until real data replaces them.
+
+### The forecast
+
+`src/lib/pitch/forecast.ts`, and `scripts/forecast.mjs` in the Claude Code edition, which must give the same numbers:
+
+    visits(month) = (visits now + searches not in the top 10 yet × reach × click rate × ramp) × seasonality
+
+at a conservative (50% × 3.2%) and an optimistic (66% × 5.0%) level, plus AI search visits worth a third of the new
+organic ones. Data saved before December 2026 doesn't say which keywords the client already wins, so its reports keep the
+first model and the figures they were sent with.
 
 ### Adding a proposal template
 
@@ -86,6 +120,10 @@ forecast starts from non-brand visits, because the search demand it adds is non-
 [seo-pitching](https://github.com/talabadao/seo-pitching) is the same work as a Claude Code plugin. It ends with
 `proposal-data.json` (or `geo.json`), which **Studio > Import from Claude Code** opens here. The format is
 `schema/proposal-data.schema.json` in that repo, read by `src/lib/report-builder/importFile.ts`.
+
+It can also work on a project here, signed in with the team password as a bearer token: `POST /api/pitch/auto` starts a
+run (`only: "answers"` for just the AI answers), `GET /api/pitch/auto/<id>` follows it, and
+`GET /api/pitch/projects/<id>/export` returns the results in that repo's file formats.
 
 ## Google Maps Reviews tab
 

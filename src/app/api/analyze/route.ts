@@ -3,15 +3,13 @@ import { isMockMode } from "@/lib/openai";
 import { estimateRun, fmtUsd } from "@/lib/chatgpt/pricing";
 import { BudgetExceeded, identifyKey, limitFor, readSettings, serverDefaultModel, startMeter, type UsageMeter } from "@/lib/chatgpt/usage";
 import { generateVariations } from "@/lib/variations";
-import { askChatGPT } from "@/lib/execute";
-import { mockChatResponse } from "@/lib/mock";
-import { countMentions, splitList } from "@/lib/mentions";
-import { buildSubject, countSubjectMentions } from "@/lib/subjectMatch";
+import { answerPrompt } from "@/lib/answerPrompt";
+import { splitList } from "@/lib/mentions";
+import { buildSubject } from "@/lib/subjectMatch";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { buildSummary } from "@/lib/summary";
 import { buildLeaderboard, findBrandRank, indexMentions } from "@/lib/leaderboard";
 import { fetchLocalResults, isSerpConfigured, mockLocalResults } from "@/lib/serpapi";
-import { fetchAiOverview, mockAiOverview, serpConfigured } from "@/lib/aiOverview";
 import { recordSerpSearches } from "@/lib/serp/usage";
 import { compareAiAndSerp } from "@/lib/compare";
 import { cleanLocations, regionalPrompt, splitCount } from "@/lib/locations";
@@ -185,29 +183,22 @@ export async function POST(req: NextRequest) {
             // Once the daily limit is reached, prompts not yet sent are skipped; answers already paid for still count.
             if (budgetHit) return null;
             try {
-              const response = mock
-                ? mockChatResponse(prompt, brand, competitors, index, location)
-                : await askChatGPT(prompt, model, openaiApiKey, meter ?? undefined);
-              const brandCount = subject ? countSubjectMentions(response, subject) : 0;
-              const competitorCounts: Record<string, number> = {};
-              for (const name of competitors) {
-                competitorCounts[name] = countMentions(response, name);
-              }
-              // Second engine: Google AI Overview (brand mode only), when a SerpApi key is available or in mock mode.
-              let aiOverview: PromptResult["aiOverview"];
-              if (subject && (mock || serpConfigured(serpApiKey))) {
-                try {
-                  const ov = mock ? mockAiOverview(prompt, brand, competitors, index) : await fetchAiOverview(prompt, { serpApiKey });
-                  if (!mock) serpCreditsUsed += ov.serpCredits;
-                  const ovBrand = countSubjectMentions(ov.text, subject);
-                  const ovComp: Record<string, number> = {};
-                  for (const name of competitors) ovComp[name] = countMentions(ov.text, name);
-                  aiOverview = { present: ov.present, text: ov.text, brandMentioned: ovBrand > 0, brandCount: ovBrand, competitorCounts: ovComp, sources: ov.sources };
-                } catch {
-                  // AI Overview failed for this prompt (e.g. a SerpApi error); the run keeps the ChatGPT answer.
-                }
-              }
-              return { index, prompt, response, brandMentioned: brandCount > 0, brandCount, competitorCounts, location, aiOverview };
+              return await answerPrompt({
+                prompt,
+                index,
+                location,
+                brand,
+                subject,
+                competitors,
+                model,
+                mock,
+                openaiApiKey,
+                serpApiKey,
+                meter: meter ?? undefined,
+                onSerpCredits: (credits) => {
+                  serpCreditsUsed += credits;
+                },
+              });
             } catch (err) {
               if (err instanceof BudgetExceeded) {
                 budgetHit = true;

@@ -11,7 +11,7 @@ import { forecastFrom } from "@/lib/pitch/adapter";
 import type { BrandScore, Gap, PitchMetrics } from "@/lib/pitch/metrics";
 import { readableDates } from "@/lib/pitch/reportText";
 import type { TemplateId } from "@/lib/pitch/templates";
-import type { BuyerIntent, KeywordMatrix, PitchDetail, PitchReportData, TechAudit, TechImpact, TechPriority, TopicCluster, TopicPriority, TrafficAndTopics, TrafficForecast } from "@/lib/pitch/types";
+import type { BuyerIntent, ForecastScenario, KeywordMatrix, PitchDetail, PitchReportData, TechAudit, TechImpact, TechPriority, TopicCluster, TopicPriority, TrafficAndTopics, TrafficForecast } from "@/lib/pitch/types";
 
 export class FileFormatError extends Error {}
 
@@ -164,7 +164,7 @@ function trafficAndTopics(v: unknown, client: { name: string; domain: string | n
     }),
   );
   const branded = num(b.brandedSharePct) ?? (total && other !== null ? Math.round(((total - other) / total) * 100) : null);
-  const bench = list(tt.marketBenchmark, 7).flatMap((r) => (str(r.name) && num(r.brandedTraffic) !== null && num(r.nonBrandedTraffic) !== null ? [{ name: str(r.name, 120), domain: site(r.domain), isClient: r.isClient === true, isBenchmarkAvg: r.isBenchmarkAvg === true, brandedTraffic: num(r.brandedTraffic)!, nonBrandedTraffic: num(r.nonBrandedTraffic)! }] : []));
+  const bench = list(tt.marketBenchmark, 7).flatMap((r) => (str(r.name) && num(r.brandedTraffic) !== null && num(r.nonBrandedTraffic) !== null ? [{ name: str(r.name, 120), domain: site(r.domain), isClient: r.isClient === true, isBenchmarkAvg: r.isBenchmarkAvg === true, brandedTraffic: num(r.brandedTraffic)!, nonBrandedTraffic: num(r.nonBrandedTraffic)!, ...(r.unsplit === true ? { unsplit: true } : {}) }] : []));
   return {
     baseline: {
       brandedSharePct: branded,
@@ -174,7 +174,12 @@ function trafficAndTopics(v: unknown, client: { name: string; domain: string | n
       totalKeywordsRanked: num(b.totalKeywordsRanked),
       keywordsInTop10: num(b.keywordsInTop10),
       totalAddressableDemand: demand || num(b.totalAddressableDemand),
+      ...(num(b.openDemand) !== null ? { openDemand: num(b.openDemand) } : {}),
     },
+    markets: list(tt.markets, 4).flatMap((m) => {
+      const [branded, nonBranded] = [num(m.brandedTraffic), num(m.nonBrandedTraffic)];
+      return str(m.country) && branded !== null && nonBranded !== null ? [{ country: str(m.country, 60), main: m.main === true, brandedTraffic: branded, nonBrandedTraffic: nonBranded, keywordsRanked: num(m.keywordsRanked) ?? 0, keywordsInTop10: num(m.keywordsInTop10) ?? 0 }] : [];
+    }),
     marketBenchmark: bench.length || total === null || other === null ? bench : [{ name: client.name, domain: client.domain, isClient: true, brandedTraffic: Math.max(0, total - other), nonBrandedTraffic: other }],
     topicClusters: topics,
   };
@@ -184,15 +189,24 @@ function forecast(v: unknown): TrafficForecast | null {
   const f = obj(v);
   const a = obj(f.assumptions);
   const impact = obj(f.commercialImpact);
-  const months = list(f.months, 12).flatMap((m) => (num(m.organic) !== null && num(m.aiSearch) !== null ? [{ label: str(m.label, 20), organic: num(m.organic)!, aiSearch: num(m.aiSearch)! }] : []));
+  const months = list(f.months, 12).flatMap((m) => (num(m.organic) !== null && num(m.aiSearch) !== null ? [{ label: str(m.label, 20), organic: num(m.organic)!, aiSearch: num(m.aiSearch)!, ...(str(m.month) ? { month: str(m.month, 12) } : {}), ...(num(m.baseline) !== null ? { baseline: num(m.baseline)! } : {}), ...(num(m.optimistic) !== null ? { optimistic: num(m.optimistic)! } : {}) }] : []));
   const figures = [f.baselineMonthly, a.addressableVolume, a.targetTop10CoveragePct, a.blendedCtrPct, impact.enquiryConversionRatePct, impact.month12Enquiries].map(num);
   if (months.length !== 12 || figures.some((n) => n === null)) return null;
+  const scenario = (v: unknown): ForecastScenario | null => {
+    const s = obj(v);
+    const [coveragePct, ctrPct, newVisits, yearTotal, yearExtra] = [s.coveragePct, s.ctrPct, s.newVisits, s.yearTotal, s.yearExtra].map(num);
+    return coveragePct === null || ctrPct === null || newVisits === null || yearTotal === null || yearExtra === null ? null : { coveragePct, ctrPct, newVisits, yearTotal, yearExtra };
+  };
+  const g = obj(f.growth);
+  const [conservative, optimistic, yearBaseline] = [scenario(g.conservative), scenario(g.optimistic), num(g.yearBaseline)];
+  const growth = conservative && optimistic && yearBaseline !== null ? { conservative, optimistic, yearBaseline, seasonal: g.seasonal === true } : null;
   const [baselineMonthly, addressableVolume, targetTop10CoveragePct, blendedCtrPct, enquiryConversionRatePct, month12Enquiries] = figures as number[];
   return {
     baselineMonthly,
     assumptions: { addressableVolume, targetTop10CoveragePct, blendedCtrPct, aiCaptureNote: str(a.aiCaptureNote), ctrTiers: list(a.ctrTiers, 8).map((t) => ({ position: str(t.position, 60), ctr: str(t.ctr, 20), role: str(t.role, 120) })) },
     months,
     commercialImpact: { enquiryConversionRatePct, month12Enquiries, notes: str(impact.notes) },
+    ...(growth && months.every((m) => m.baseline !== undefined && m.optimistic !== undefined) ? { growth } : {}),
   };
 }
 

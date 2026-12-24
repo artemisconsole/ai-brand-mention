@@ -800,6 +800,10 @@ export function trafficCard(c: Card, title: string, sub: string, nonBrandLabel: 
           .join("")}
       </div>
     </div>
+    ${when(
+      tt.markets?.length,
+      `<div class="opp-footer-strip"><strong${c.t("traffic.markets", "Organic visits a month by country:")}</strong> <span class="num">${(tt.markets ?? []).map((m) => `${esc(m.country)} ${fmtNum(m.brandedTraffic + m.nonBrandedTraffic)} (${fmtNum(m.nonBrandedTraffic)} non-brand)`).join(" · ")}</span></div>`,
+    )}
   </div>`;
 }
 
@@ -877,6 +881,7 @@ export function topicsCard(c: Card, title: string, sub: string): string {
 
 function forecastChart(c: Card, f: ProposalForecast): string {
   const { palette } = c.brand;
+  const growth = Boolean(f.growth);
   const g = c.dense
     ? { H: 220, top: 24, bottom: 28, label: 8, axis: 9, end: 9.8, mid: 8.8, tag: 3, tagText: 14, up: 8 }
     : { H: 236, top: 26, bottom: 30, label: 10, axis: 9.2, end: 10, mid: 9, tag: 4, tagText: 15, up: 9 };
@@ -886,7 +891,11 @@ function forecastChart(c: Card, f: ProposalForecast): string {
   const plotH = g.H - g.top - g.bottom;
   const floor = g.top + plotH;
   const totals = f.months.map((m) => m.organic + m.aiSearch);
-  const yMax = Math.ceil(Math.max(...totals, 100) / 300) * 300;
+  const today = f.months.map((m) => m.baseline ?? 0);
+  const best = f.months.map((m) => m.optimistic ?? 0);
+  const highest = Math.max(...totals, ...best, ...today, 100);
+  const step = growth && highest > 6000 ? 4 * 10 ** (Math.floor(Math.log10(highest)) - 1) : 300;
+  const yMax = Math.ceil(highest / step) * step;
   const x = (i: number) => left + (i / (f.months.length - 1)) * plotW;
   const y = (v: number) => floor - (v / yMax) * plotH;
   const clampY = (v: number) => Math.min(floor, Math.max(g.top, v));
@@ -903,6 +912,7 @@ function forecastChart(c: Card, f: ProposalForecast): string {
   const all = totals.map((v, i) => ({ x: x(i), y: y(v) }));
   const seoLine = curve(seo);
   const allLine = curve(all);
+  const line = (values: number[]) => curve(values.map((v, i) => ({ x: x(i), y: y(v) })));
 
   const grid = [0, 0.25, 0.5, 0.75, 1]
     .map((part) => {
@@ -915,7 +925,7 @@ function forecastChart(c: Card, f: ProposalForecast): string {
   const months = f.months
     .map((m, i) => {
       const milestone = i === 5 || i === 11;
-      return `<text x="${x(i).toFixed(1)}" y="${g.H - g.label}" text-anchor="middle" font-size="${g.axis}" font-weight="${milestone ? 700 : 500}" fill="${milestone ? palette.ink : palette.muted}">${esc(m.label)}</text>`;
+      return `<text x="${x(i).toFixed(1)}" y="${g.H - g.label}" text-anchor="middle" font-size="${g.axis}" font-weight="${milestone ? 700 : 500}" fill="${milestone ? palette.ink : palette.muted}">${esc(m.month ?? m.label)}</text>`;
     })
     .join("\n");
   const dots = totals
@@ -931,23 +941,31 @@ function forecastChart(c: Card, f: ProposalForecast): string {
   const base = y(f.baselineMonthly);
   const end = f.months[11];
   const side = left + plotW + 8;
+  // In a growth forecast the three levels can end close together, so their labels are kept a line apart.
+  const ends = [
+    { v: best[11], text: `Best ${fmtNum(best[11])}`, colour: palette.muted },
+    { v: totals[11], text: `Plan ${fmtNum(totals[11])}`, colour: palette.ai },
+    { v: today[11], text: `As is ${fmtNum(today[11])}`, colour: "#b91c3c" },
+  ].reduce<Array<{ text: string; colour: string; at: number }>>((list, e) => [...list, { ...e, at: Math.max(y(e.v) + 3, (list.at(-1)?.at ?? 0) + 12) }], []);
+  const over = Math.max(0, (ends.at(-1)?.at ?? 0) - floor);
 
   return `
     <svg viewBox="0 0 ${W} ${g.H}" width="100%" style="display:block;" role="img" aria-label="12-month traffic growth forecast">
       ${grid}
       <line x1="${m6.toFixed(1)}" y1="${g.top}" x2="${m6.toFixed(1)}" y2="${floor}" stroke="${palette.muted}" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
       <rect x="${(m6 - 38).toFixed(1)}" y="${g.tag}" width="76" height="16" rx="8" fill="${palette.client}"/>
-      <text x="${m6.toFixed(1)}" y="${g.tagText}" text-anchor="middle" font-size="8.2" font-weight="700" fill="#ffffff">6M · ${fmtNum(totals[5])}/mo</text>
+      <text x="${m6.toFixed(1)}" y="${g.tagText}" text-anchor="middle" font-size="8.2" font-weight="700" fill="#ffffff">${growth ? `M6 · +${fmtNum(totals[5] - today[5])}` : `6M · ${fmtNum(totals[5])}/mo`}</text>
       <path d="${seoLine} L ${x(11).toFixed(1)} ${floor.toFixed(1)} L ${x(0).toFixed(1)} ${floor.toFixed(1)} Z" fill="${palette.seoFill}"/>
       <path d="${allLine} ${curve([...seo].reverse()).replace(/^M /, "L ")} Z" fill="${palette.aiFill}"/>
-      <line x1="${left}" y1="${base.toFixed(1)}" x2="${left + plotW}" y2="${base.toFixed(1)}" stroke="#b91c3c" stroke-width="1.2" stroke-dasharray="4 3"/>
-      <text x="${left + plotW - 6}" y="${(base - 6).toFixed(1)}" text-anchor="end" font-size="8.4" font-weight="600" fill="#b91c3c">Current baseline (${fmtNum(f.baselineMonthly)}/mo)</text>
+      ${growth ? `<path d="${line(best)}" fill="none" stroke="${palette.muted}" stroke-width="1.6" stroke-dasharray="5 3"/>
+      <path d="${line(today)}" fill="none" stroke="#b91c3c" stroke-width="1.4" stroke-dasharray="4 3"/>` : `<line x1="${left}" y1="${base.toFixed(1)}" x2="${left + plotW}" y2="${base.toFixed(1)}" stroke="#b91c3c" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text x="${left + plotW - 6}" y="${(base - 6).toFixed(1)}" text-anchor="end" font-size="8.4" font-weight="600" fill="#b91c3c">Current baseline (${fmtNum(f.baselineMonthly)}/mo)</text>`}
       <path d="${seoLine}" fill="none" stroke="${palette.seo}" stroke-width="2.2"/>
       <path d="${allLine}" fill="none" stroke="${palette.ai}" stroke-width="2.4"/>
       ${dots}
-      <text x="${side}" y="${(all[11].y + 3).toFixed(1)}" font-size="8.8" font-weight="700" fill="${palette.ai}">Total ${fmtNum(totals[11])}</text>
+      ${growth ? ends.map((e) => `<text x="${side}" y="${(e.at - over).toFixed(1)}" font-size="8.8" font-weight="700" fill="${e.colour}">${e.text}</text>`).join("") : `<text x="${side}" y="${(all[11].y + 3).toFixed(1)}" font-size="8.8" font-weight="700" fill="${palette.ai}">Total ${fmtNum(totals[11])}</text>
       <text x="${side}" y="${(all[11].y + 14).toFixed(1)}" font-size="8" font-weight="600" fill="${palette.muted}">(+${fmtNum(end.aiSearch)} AI)</text>
-      <text x="${side}" y="${(seo[11].y + 4).toFixed(1)}" font-size="8.8" font-weight="700" fill="${palette.seo}">SEO ${fmtNum(end.organic)}</text>
+      <text x="${side}" y="${(seo[11].y + 4).toFixed(1)}" font-size="8.8" font-weight="700" fill="${palette.seo}">SEO ${fmtNum(end.organic)}</text>`}
       ${months}
     </svg>`;
 }
@@ -956,15 +974,16 @@ function forecastChart(c: Card, f: ProposalForecast): string {
 export function forecastBlocks(c: Card, f: ProposalForecast): string {
   const { palette } = c.brand;
   const a = f.assumptions;
+  const g = f.growth;
   const [m1, m6, m12] = [f.months[0], f.months[5], f.months[11]];
   const organic = sum(f.months.map((m) => m.organic));
   const ai = sum(f.months.map((m) => m.aiSearch));
   const scope = Math.round((a.addressableVolume * a.targetTop10CoveragePct) / 100);
   const cell = when(c.dense, "padding:5.5px 8px;");
-  const milestone = (key: string, label: string, value: number, delta: string) => `
+  const milestone = (key: string, label: string, value: number | string, delta: string) => `
     <div class="kpi-card">
       <div class="kpi-label"${c.t(`forecast.${key}.label`, label)}</div>
-      <div class="kpi-value num">${fmtNum(value)} / mo</div>
+      <div class="kpi-value num">${typeof value === "string" ? value : `${fmtNum(value)} / mo`}</div>
       <div class="kpi-delta">${delta}</div>
     </div>`;
   const metric = (label: string, value: string, accent = false) => `
@@ -974,9 +993,13 @@ export function forecastBlocks(c: Card, f: ProposalForecast): string {
         </div>`;
   return `
   <div class="kpi-grid kpi-grid--3">
+    ${g ? `
+    ${milestone("now", "Organic Visits Now", f.baselineMonthly, "Average month, brand and non-brand searches")}
+    ${milestone("low", "Year One · Conservative", `+${fmtNum(g.conservative.yearExtra)} visits`, `${fmtNum(g.conservative.yearTotal)} in 12 months, against ${fmtNum(g.yearBaseline)} without changes`)}
+    ${milestone("high", "Year One · Optimistic", `+${fmtNum(g.optimistic.yearExtra)} visits`, `${fmtNum(g.optimistic.yearTotal)} in 12 months`)}` : `
     ${milestone("m0", "Current Baseline (M0)", f.baselineMonthly, `${fmtNum(m1.organic)} Organic Search · ${fmtNum(m1.aiSearch)} AI Search`)}
     ${milestone("m6", "6-Month Milestone (M6)", m6.organic + m6.aiSearch, `${fmtNum(m6.organic)} Organic + ${fmtNum(m6.aiSearch)} AI Search`)}
-    ${milestone("m12", "12-Month Run Rate (M12)", m12.organic + m12.aiSearch, `${fmtNum(m12.organic)} Organic + ${fmtNum(m12.aiSearch)} AI Search`)}
+    ${milestone("m12", "12-Month Run Rate (M12)", m12.organic + m12.aiSearch, `${fmtNum(m12.organic)} Organic + ${fmtNum(m12.aiSearch)} AI Search`)}`}
   </div>
 
   <div class="card card--compact">
@@ -984,10 +1007,11 @@ export function forecastBlocks(c: Card, f: ProposalForecast): string {
       c,
       "forecast.chart",
       "Projected monthly visits: Organic + AI Search",
-      "Stacked monthly visit trajectory from current baseline across Months 1–12.",
+      g ? `Coloured area: conservative plan.${g.seasonal ? " All lines follow how search interest moves through the year." : ""}` : "Stacked monthly visit trajectory from current baseline across Months 1–12.",
       `<div class="engine-legend">
         ${legend(palette.seo, "Organic Search (SEO)")}
         ${legend(palette.ai, "AI Search (GEO)")}
+        ${when(g, `${legend(palette.muted, "Optimistic")}${legend("#b91c3c", "Without changes")}`)}
         ${when(f.estimated, `<span class="card-badge">From an AI estimate</span>`)}
       </div>`,
     )}
@@ -1009,25 +1033,25 @@ export function forecastBlocks(c: Card, f: ProposalForecast): string {
     <div class="card card--compact">
       <div>
         <h4 class="card-title"${c.t("forecast.formula.title", "Forecast formula & CTR assumptions")}</h4>
-        <p class="card-subtitle"${c.t("forecast.formula.sub", "Transparent methodology grounded in achievable Top 5–10 positions.")}</p>
+        <p class="card-subtitle"${c.t("forecast.formula.sub", g ? "Current traffic plus searches where the site isn't in Google's top 10 yet." : "Transparent methodology grounded in achievable Top 5–10 positions.")}</p>
       </div>
       <div class="formula-box">
-        <div class="formula-line num">SEO = ${fmtNum(a.addressableVolume)} Vol × ${a.targetTop10CoveragePct}% Scope (${fmtNum(scope)}) × ${a.blendedCtrPct.toFixed(1)}% CTR ≈ ${fmtNum(Math.round((scope * a.blendedCtrPct) / 100))}/mo</div>
+        <div class="formula-line num">${g ? `New SEO visits = ${fmtNum(a.addressableVolume)} searches × ${a.targetTop10CoveragePct}% × ${a.blendedCtrPct.toFixed(1)}% ≈ ${fmtNum(Math.round((scope * a.blendedCtrPct) / 100))}/mo by M12` : `SEO = ${fmtNum(a.addressableVolume)} Vol × ${a.targetTop10CoveragePct}% Scope (${fmtNum(scope)}) × ${a.blendedCtrPct.toFixed(1)}% CTR ≈ ${fmtNum(Math.round((scope * a.blendedCtrPct) / 100))}/mo`}</div>
         <div style="font-size:${c.dense ? 8.6 : 8.8}px;color:var(--p-ink-muted);"${c.t("forecast.ai-note", a.aiCaptureNote)}</div>
       </div>
       <table class="data-table">
         <thead>
           <tr>
-            <th>SERP Position Tier</th>
-            <th class="right">CTR Model</th>
-            <th>Role in Forecast</th>
+            <th>${g ? "Scenario" : "SERP Position Tier"}</th>
+            <th class="right">${g ? "Click Rate" : "CTR Model"}</th>
+            <th>${g ? "What It Assumes" : "Role in Forecast"}</th>
           </tr>
         </thead>
         <tbody>
           ${a.ctrTiers
             .map(
               (t, i) => `
-            <tr style="${when(i === a.ctrTiers.length - 1, "font-weight:700;background:var(--p-surface-subtle);")}">
+            <tr style="${when(!g && i === a.ctrTiers.length - 1, "font-weight:700;background:var(--p-surface-subtle);")}">
               <td style="${cell}">${esc(t.position)}</td>
               <td class="right num" style="${cell}">${esc(t.ctr)}</td>
               <td style="color:var(--p-ink-muted);${cell}">${esc(t.role)}</td>
@@ -1044,10 +1068,15 @@ export function forecastBlocks(c: Card, f: ProposalForecast): string {
         <p class="card-subtitle"${c.t("forecast.impact.sub", "Translating projected organic & AI visits into qualified booking demand.")}</p>
       </div>
       <div>
+        ${g ? `
+        ${metric("Visits in 12 months, without changes", fmtNum(g.yearBaseline))}
+        ${metric("Conservative plan", `${fmtNum(g.conservative.yearTotal)} (+${fmtNum(g.conservative.yearExtra)})`)}
+        ${metric("Optimistic", `${fmtNum(g.optimistic.yearTotal)} (+${fmtNum(g.optimistic.yearExtra)})`)}
+        ${metric(`Extra enquiries in month 12 (at ${f.commercialImpact.enquiryConversionRatePct}% CVR)`, `~${fmtNum(f.commercialImpact.month12Enquiries)} / mo`, true)}` : `
         ${metric("Cumulative 12-month visits", fmtNum(organic + ai))}
         ${metric("Organic Search cumulative (SEO)", fmtNum(organic))}
         ${metric("AI Search cumulative (GEO)", fmtNum(ai))}
-        ${metric(`Month-12 booking enquiries (at ${f.commercialImpact.enquiryConversionRatePct}% CVR)`, `~${fmtNum(f.commercialImpact.month12Enquiries)} / mo`, true)}
+        ${metric(`Month-12 booking enquiries (at ${f.commercialImpact.enquiryConversionRatePct}% CVR)`, `~${fmtNum(f.commercialImpact.month12Enquiries)} / mo`, true)}`}
       </div>
       <div class="opp-footer-strip" style="margin-top:auto;">
         <strong${c.t("forecast.guardrails.label", "Conservative guardrails:")}</strong> <span${c.t("forecast.guardrails", f.commercialImpact.notes)}</span>

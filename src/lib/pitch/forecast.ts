@@ -8,7 +8,7 @@
 // (a smooth S-curve: slow foundation months, acceleration as topic hubs rank, a plateau as coverage saturates),
 // expressed as fractions of the M1→M12 delta so it scales to any computed target.
 
-import type { CommercialImpact, CtrTier, ForecastAssumptions, ForecastMonth, TrafficForecast } from "./types";
+import type { CommercialImpact, CtrTier, ForecastAssumptions, ForecastMonth, ForecastScenario, TrafficForecast } from "./types";
 
 /** Fraction of the M1→M12 organic delta reached at each month (M1=0 … M12=1). */
 const ORGANIC_RAMP = [0, 0.0264, 0.0791, 0.1607, 0.2686, 0.3845, 0.5324, 0.6603, 0.7602, 0.8601, 0.9361, 1] as const;
@@ -98,6 +98,98 @@ export function buildForecast(input: ForecastInput): TrafficForecast {
   };
 
   return { baselineMonthly: baselineOrganic + baselineAi, assumptions, months, commercialImpact };
+}
+
+/** The two levels of the growth forecast. Both assume the work in the proposal gets done. */
+export const GROWTH_DEFAULTS = {
+  /** Half of the open searches reach page one, at the click rate of positions 6–10. */
+  conservative: { coveragePct: 50, ctrPct: 3.2 },
+  /** Two thirds reach page one, some of them in the top 5. */
+  optimistic: { coveragePct: 66, ctrPct: 5.0 },
+  /** Visits from AI answers, as a share of the new organic visits. */
+  aiShareOfNewPct: 33.3,
+  enquiryConversionRatePct: 2.5,
+};
+type Reach = { coveragePct: number; ctrPct: number };
+
+export interface GrowthInput {
+  /** Organic visits in an average month now. */
+  baselineOrganic: number;
+  /** Searches a month for relevant non-brand keywords where the site isn't in Google's top 10. */
+  openVolume: number;
+  /** The forecast's first month, "2027-01". Without it the months are only numbered and nothing is seasonal. */
+  startMonth?: string | null;
+  /** Search interest per calendar month, January first, 1 = average. */
+  seasonality?: number[] | null;
+  conservative?: Reach;
+  optimistic?: Reach;
+  aiShareOfNewPct?: number;
+  enquiryConversionRatePct?: number;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Current traffic + visits from keywords the site doesn't rank for yet, both moved by the season:
+ *   visits(month) = (now + open searches × reach × CTR × ramp) × seasonality
+ * AI search adds a share of the new organic visits only, so a busy site isn't credited with AI visits it hasn't won.
+ */
+export function buildGrowthForecast(input: GrowthInput): TrafficForecast {
+  const now = Math.max(0, input.baselineOrganic || 0);
+  const open = Math.max(0, input.openVolume || 0);
+  const low = input.conservative ?? GROWTH_DEFAULTS.conservative;
+  const high = input.optimistic ?? GROWTH_DEFAULTS.optimistic;
+  const aiShare = (input.aiShareOfNewPct ?? GROWTH_DEFAULTS.aiShareOfNewPct) / 100;
+  const cvrPct = input.enquiryConversionRatePct ?? GROWTH_DEFAULTS.enquiryConversionRatePct;
+  const won = (r: Reach) => (open * r.coveragePct * r.ctrPct) / 10_000;
+  const first = /^\d{4}-(0[1-9]|1[0-2])$/.test(input.startMonth ?? "") ? Number(input.startMonth!.slice(5)) - 1 : null;
+  const seasonal = first !== null && input.seasonality?.length === 12;
+
+  const months = ORGANIC_RAMP.map((ramp, i) => {
+    const calendar = first === null ? null : (first + i) % 12;
+    const season = seasonal ? input.seasonality![calendar!] : 1;
+    const ai = AI_RAMP[i] * aiShare;
+    return {
+      label: `M${i + 1}`,
+      ...(calendar === null ? {} : { month: MONTHS[calendar] }),
+      baseline: round(now * season),
+      organic: round((now + won(low) * ramp) * season),
+      aiSearch: round(won(low) * ai * season),
+      optimistic: round((now + won(high) * (ramp + ai)) * season),
+      optimisticOrganic: round((now + won(high) * ramp) * season),
+    };
+  });
+  const sum = (pick: (m: (typeof months)[number]) => number) => months.reduce((n, m) => n + pick(m), 0);
+  const yearBaseline = sum((m) => m.baseline);
+  const scenario = (r: Reach, yearTotal: number): ForecastScenario => ({ ...r, newVisits: round(won(r) * (1 + aiShare)), yearTotal, yearExtra: yearTotal - yearBaseline });
+  const m12 = months[11];
+  const percent = (n: number) => `${n.toFixed(1)}%`;
+
+  return {
+    baselineMonthly: round(now),
+    assumptions: {
+      addressableVolume: round(open),
+      targetTop10CoveragePct: low.coveragePct,
+      blendedCtrPct: low.ctrPct,
+      aiCaptureNote: `AI search adds ${Math.round(aiShare * 100)}% on top of the new organic visits, as ChatGPT and Google AI Overview start to name and link the site.`,
+      ctrTiers: [
+        { position: "Conservative", ctr: percent(low.ctrPct), role: `${low.coveragePct}% of these searches reach positions 6–10` },
+        { position: "Optimistic", ctr: percent(high.ctrPct), role: `${high.coveragePct}% reach page one, some in the top 5` },
+      ],
+    },
+    months,
+    commercialImpact: {
+      enquiryConversionRatePct: cvrPct,
+      month12Enquiries: round(((m12.organic + m12.aiSearch - m12.baseline) * cvrPct) / 100),
+      notes: `Current traffic is assumed to hold. Not included: paid ads, PR peaks${seasonal ? "" : ", seasonality"} and gains on keywords already in the top 10.`,
+    },
+    growth: {
+      conservative: scenario(low, sum((m) => m.organic + m.aiSearch)),
+      optimistic: scenario(high, sum((m) => m.optimistic)),
+      yearBaseline,
+      seasonal,
+    },
+  };
 }
 
 /** Cumulative Year-1 visits (total / organic / AI), for the "Expected 12-month commercial impact" card. */

@@ -24,11 +24,7 @@ export async function POST(req: NextRequest) {
 
   const now = new Date().toISOString();
   const existingId = typeof b.id === "string" && b.id ? b.id : null;
-  let createdAt = now;
-  if (existingId) {
-    const existing = (await listProjects()).find((p) => p.id === existingId);
-    if (existing) createdAt = existing.createdAt;
-  }
+  const existing = existingId ? (await listProjects()).find((p) => p.id === existingId) : undefined;
   const subjectType = (SUBJECT_TYPES.includes(b.subjectType as SubjectType) ? b.subjectType : "brand") as SubjectType;
   const project: PitchProject = {
     id: existingId ?? newProjectId(),
@@ -44,7 +40,8 @@ export async function POST(req: NextRequest) {
     prompts: strArr(b.prompts, 100, 300),
     keywords: strArr(b.keywords, 10, 160),
     keywordMatrixTsv: str(b.keywordMatrixTsv, 100000) || undefined,
-    createdAt,
+    markets: existing?.markets,
+    createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
   await saveProject(project);

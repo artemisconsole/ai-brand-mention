@@ -48,17 +48,23 @@ function matrixSection(m: KeywordMatrix | null): ProposalKeywordMatrix | null {
 function trafficSection(pitch: PitchDetail): ProposalTrafficAndTopics | null {
   const t = pitch.trafficAndTopics;
   if (!t || t.mock) return null;
-  return { baseline: t.baseline, marketBenchmark: t.marketBenchmark, topicClusters: t.topicClusters, estimated: t.estimated };
+  return { baseline: t.baseline, marketBenchmark: t.marketBenchmark, topicClusters: t.topicClusters, markets: (t.markets?.length ?? 0) > 1 ? t.markets : undefined, estimated: t.estimated };
 }
 
 function forecastSection(pitch: PitchDetail): ProposalForecast | null {
   const f = pitch.forecast;
   if (!f || pitch.trafficAndTopics?.mock) return null;
   const at = (i: number) => f.months[i].organic + f.months[i].aiSearch;
+  const g = f.growth;
+  const extra = (i: number) => fmt(at(i) - (f.months[i].baseline ?? 0));
   return {
     ...f,
     estimated: pitch.trafficAndTopics?.estimated,
-    phases: [
+    phases: g ? [
+      { kicker: "Months 1–3 · Foundation", text: `Technical fixes, entity schema and the first quick-win pages, on top of today's ${fmt(f.baselineMonthly)} visits a month.` },
+      { kicker: "Months 4–6 · Topic Hubs", text: `Priority topic hubs enter the Top 10. By month 6 that is ${extra(5)} extra visits a month.` },
+      { kicker: "Months 7–12 · Authority Scale", text: `Steady page-one rankings and AI citations add ${extra(11)} visits in month 12, and ${fmt(g.conservative.yearExtra)}–${fmt(g.optimistic.yearExtra)} over the year.` },
+    ] : [
       { kicker: "Months 1–3 · Foundation", text: `Technical fixes, entity schema and initial quick-win pages lift monthly visits off the ${fmt(f.baselineMonthly)}/mo baseline.` },
       { kicker: "Months 4–6 · Topic Hubs", text: `Priority topic hubs enter the Top 10 and AI citations compound to ~${fmt(at(5))}/mo.` },
       { kicker: "Months 7–12 · Authority Scale", text: `Top 5–10 stability plus rising AI visibility reaches ${fmt(at(11))} visits/mo (~${fmt(forecastCumulative(f).total)} Year-1 visits).` },
@@ -79,7 +85,7 @@ function auditSection(pitch: PitchDetail): ProposalTechnicalAudit | null {
   };
 }
 
-const roadmap = (name: string, p1: number, topics: number, m12: number | null): ProposalRoadmapPhase[] => [
+const roadmap = (name: string, p1: number, topics: number, target: string | null): ProposalRoadmapPhase[] => [
   {
     phase: "Phase 01",
     timeframe: "Month 1",
@@ -107,7 +113,7 @@ const roadmap = (name: string, p1: number, topics: number, m12: number | null): 
     deliverables: [
       "Scale supporting content to push priority keywords into Top 5–10 stability",
       "Earn recurring AI Search citations across the high-intent buyer prompts",
-      m12 ? `Reach the ${fmt(m12)}/mo run-rate target and report on booking-enquiry impact` : `Report on enquiry growth for ${name} each quarter`,
+      target ? `Reach ${target} and report on booking-enquiry impact` : `Report on enquiry growth for ${name} each quarter`,
     ],
   },
 ];
@@ -192,7 +198,7 @@ function geoSection(pitch: PitchDetail, date: string, market: string): GeoParts 
       ],
     },
     behind: rank > 1 && leader ? `${leader.name} is named in ${pct1(leader.visibility)} of AI answers and ${name} in ${pct1(target.visibility)}.` : null,
-    method: `${m.prompts} unbranded buyer prompts were each asked on ChatGPT${m.answered.google_ai > 0 ? " and Google AI Overview" : ""}${market ? ` from ${market}` : ""} on ${date}, giving ${m.totalAnswered} answers. Visibility is the share of answers naming a brand; Share of Voice is a brand's share of all ${fmt(mentions)} brand mentions.`,
+    method: `${m.prompts} unbranded buyer prompts${market ? ` for ${market}` : ""} were each asked on ChatGPT${m.answered.google_ai > 0 ? " and Google AI Overview" : ""} on ${date}, giving ${m.totalAnswered} answers. Visibility is the share of answers naming a brand; Share of Voice is a brand's share of all ${fmt(mentions)} brand mentions.`,
   };
 }
 
@@ -224,7 +230,8 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalData {
     geo?.kpis.first,
     nonBrand !== null && { id: "nonbrand", label: label("Non-Brand SEO Traffic"), value: `${fmt(nonBrand)} / mo`, delta: branded === null ? "Visits from non-brand searches" : `${branded}% branded dependency${visits ? ` (${fmt(visits)} total)` : ""}` },
     demand > 0 && { id: "demand", label: label("Addressable Demand"), value: `${fmt(demand)} / mo`, delta: `${fmt(keywords)} keywords across ${topics} topic hub${topics === 1 ? "" : "s"}` },
-    m12 && { id: "target", label: label("12-Month Target"), value: `${fmt(m12.organic + m12.aiSearch)} / mo`, delta: `${fmt(m12.organic)} Organic + ${fmt(m12.aiSearch)} AI Search` },
+    m12 && forecast?.growth && { id: "target", label: label("Extra Visits in Year One"), value: `+${fmt(forecast.growth.conservative.yearExtra)}`, delta: `Up to +${fmt(forecast.growth.optimistic.yearExtra)} in the optimistic case` },
+    m12 && !forecast?.growth && { id: "target", label: label("12-Month Target"), value: `${fmt(m12.organic + m12.aiSearch)} / mo`, delta: `${fmt(m12.organic)} Organic + ${fmt(m12.aiSearch)} AI Search` },
     ...(geo?.kpis.spare ?? []),
   ];
 
@@ -243,7 +250,8 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalData {
     matrix && `Google positions: ${pitch.sources?.keywordMatrix ?? matrix.searchEngineLabel}, top 10 only.`,
     traffic?.estimated && "Organic traffic, search demand and topic volumes are AI estimates, not measured figures, and the forecast is calculated from them.",
     traffic && !traffic.estimated && from && `Organic traffic and search demand: ${from}.${/search console/i.test(from) ? "" : " Visits are that tool's estimates, not the site's own analytics."}`,
-    forecast && `The forecast applies ${forecast.assumptions.blendedCtrPct.toFixed(1)}% blended CTR to ${forecast.assumptions.targetTop10CoveragePct}% of addressable volume, plus incremental AI Search visits.`,
+    forecast?.growth && `The forecast adds new visits to current organic traffic: ${fmt(forecast.assumptions.addressableVolume)} searches a month where the site isn't in Google's top 10, ${forecast.growth.conservative.coveragePct}% of them won at a ${forecast.growth.conservative.ctrPct.toFixed(1)}% click rate (conservative) or ${forecast.growth.optimistic.coveragePct}% at ${forecast.growth.optimistic.ctrPct.toFixed(1)}% (optimistic), plus AI Search visits${forecast.growth.seasonal ? ", adjusted for how search interest moves through the year" : ""}.`,
+    forecast && !forecast.growth && `The forecast applies ${forecast.assumptions.blendedCtrPct.toFixed(1)}% blended CTR to ${forecast.assumptions.targetTop10CoveragePct}% of addressable volume, plus incremental AI Search visits.`,
   ];
 
   return {
@@ -272,7 +280,7 @@ export function proposalFromPitchDetail(pitch: PitchDetail): ProposalData {
     forecast,
     technicalAudit: audit,
     methodology: { text: method.filter(Boolean).join(" "), dataSourceCredit: "AI Visibility, Organic Search & Technical Audit Suite" },
-    roadmap: pitch.roadmap?.length ? pitch.roadmap : roadmap(name, audit?.issues.filter((i) => i.priority === "P1").length ?? 0, topics, m12 ? m12.organic + m12.aiSearch : null),
+    roadmap: pitch.roadmap?.length ? pitch.roadmap : roadmap(name, audit?.issues.filter((i) => i.priority === "P1").length ?? 0, topics, forecast?.growth ? `${fmt(forecast.growth.conservative.yearExtra)}+ extra visits in year one` : m12 && `the ${fmt(m12.organic + m12.aiSearch)}/mo run-rate target`),
     plan: {
       headline: plan.headline ?? "SEO & GEO Growth Proposal",
       subheadline: plan.subheadline ?? `A 12-month strategy to capture non-branded organic demand and win AI Search recommendations for ${name}.`,

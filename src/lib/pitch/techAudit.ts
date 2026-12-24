@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { recordClaudeUsage } from "../claude/usage";
+import type { CrawlFacts } from "../dataforseo/labs";
 import type { TechAudit, TechAuditCheck, TechImpact, TechPriority } from "./types";
 
 /** The Claude model and price ($/1M tokens) used for the technical audit. */
@@ -94,8 +95,8 @@ function parseJson(text: string): Record<string, unknown> {
   }
 }
 
-/** Fetch the tracked site's signals and have Claude write a basic technical SEO/GEO audit. */
-export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promise<TechAudit | null> {
+/** Fetch the tracked site's signals and have Claude write a basic technical SEO/GEO audit, with a crawl's findings if there was one. */
+export async function runTechAudit(rawUrl: string, anthropicKey?: string, crawl?: CrawlFacts | null): Promise<TechAudit | null> {
   const clean = (rawUrl || "").trim();
   if (!clean) return null;
   const url = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
@@ -118,7 +119,7 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
 
   const head = (home.text.split(/<\/head>/i)[0] ?? home.text).slice(0, 18000);
   const robotsText = robots?.text?.slice(0, 2500) ?? "(no robots.txt found)";
-  const client = new Anthropic({ apiKey: anthropicKey?.trim() || process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
+  const client = new Anthropic({ apiKey: anthropicKey?.trim() || process.env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: crawl ? 150_000 : 60_000 });
 
   const system =
     "You are a senior technical SEO and GEO (generative engine optimisation) auditor. You judge how well a website is " +
@@ -130,6 +131,9 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
     `Site-level facts: robots.txt present=${!!robots}, sitemap.xml reachable=${sitemap}, llms.txt present=${llms}, homepage HTTP status=${home.status}.\n\n` +
     `robots.txt:\n${robotsText}\n\n` +
     `Homepage <head> and start of body:\n${head}\n\n` +
+    (crawl
+      ? `Crawl of ${crawl.pages} pages${crawl.finished ? "" : " (still going, so partial)"}. counts = how many pages or links show each thing; a name that describes something good (canonical, is_https) counts the pages that have it. site = checks on the whole site.\n${JSON.stringify({ counts: crawl.counts, site: crawl.site })}\nUse these figures in the findings where they matter, always as "x of ${crawl.pages} pages crawled".\n\n`
+      : "") +
     `Return JSON: {"summary": "2-3 sentences on overall technical/GEO readiness", "score": <0-100 integer>, ` +
     `"checks": [{"label": "short check name", "priority": "P1|P2|P3|passed", "impact": "SEO + GEO|GEO|SEO|GEO + UX", ` +
     `"finding": "1-2 sentences on what you observed", "recommendation": "1-2 sentence concrete fix (omit when priority is passed)"}]}. ` +
@@ -142,7 +146,7 @@ export async function runTechAudit(rawUrl: string, anthropicKey?: string): Promi
     `Include a realistic mix of P1/P2/P3 issues and genuinely-passed checks. Score reflects overall readiness.`;
 
   try {
-    const resp = await client.messages.create({ model: MODEL, max_tokens: 4000, system, messages: [{ role: "user", content: user }] });
+    const resp = await client.messages.create({ model: MODEL, max_tokens: crawl ? 12_000 : 4000, system, messages: [{ role: "user", content: user }] });
     const text = resp.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)

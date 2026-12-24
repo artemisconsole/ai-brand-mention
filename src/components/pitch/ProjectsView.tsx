@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { Panel } from "@/components/tracking/ui";
 import { StudioReports } from "@/components/report-builder/StudioReports";
+import { AutoProgress, AutoStart, useServerSetup } from "./AutoRun";
 import { ReportLauncher } from "./ReportLauncher";
 import { SemrushData } from "./SemrushData";
+import { api } from "@/components/report-builder/api";
 import type { PitchProject } from "@/lib/pitch/projects";
 import type { RunRecord } from "@/lib/pitch/runs";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
@@ -85,6 +87,11 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  /** Counts automatic runs started from this page, so the progress panel looks again. */
+  const [starts, setStarts] = useState(0);
+  const [finishes, setFinishes] = useState(0);
+  const serverSetup = useServerSetup();
   const hadPastedMatrix = Boolean(draft?.id && projects?.find((p) => p.id === draft.id)?.keywordMatrixTsv);
 
   function openDraft(d: Draft) {
@@ -133,6 +140,27 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
     await fetch(`/api/pitch/projects/${selected.id}/runs?runId=${encodeURIComponent(runId)}`, { method: "DELETE" }).catch(() => null);
     const r = await fetch(`/api/pitch/projects/${selected.id}/runs`, { cache: "no-store" }).catch(() => null);
     setRuns(r?.ok ? ((await r.json()) as RunRecord[]) : []);
+  }
+
+  /** Show a project the server has just made or changed. */
+  async function openSaved(id: string) {
+    const all = await api<PitchProject[]>("/api/pitch/projects").catch(() => null);
+    if (!all) return;
+    setProjects(all);
+    setSelected(all.find((p) => p.id === id) ?? null);
+  }
+
+  async function runAutomatically(p: PitchProject) {
+    setError(null);
+    setBusy("auto");
+    try {
+      await api("/api/pitch/auto", "POST", { projectId: p.id, promptCount: p.prompts.length || undefined });
+      setStarts((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -430,6 +458,35 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
     );
   }
 
+  // --- New project: automatic -----------------------------------------------------------------------------------
+  if (creating) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
+            New project
+          </h3>
+          <button type="button" onClick={() => setCreating(false)} className="text-sm hover:underline" style={{ color: "var(--text-muted)" }}>
+            Back to projects
+          </button>
+        </div>
+        <Panel title="Proposal from a website" subtitle="competitors, keywords, traffic, AI answers and the audit are looked up for you">
+          <AutoStart
+            onOpenSettings={onOpenSettings}
+            onManual={() => {
+              setCreating(false);
+              openDraft({ ...emptyDraft });
+            }}
+            onStarted={(id) => {
+              setStarts((n) => n + 1);
+              void openSaved(id).then(() => setCreating(false));
+            }}
+          />
+        </Panel>
+      </div>
+    );
+  }
+
   // --- Project detail (config + run + history) ----------------------------------------------------------------
   if (selected) {
     const p = selected;
@@ -440,7 +497,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
             <Favicon url={p.domain || p.url} name={p.brandName} size={40} />
             <div className="min-w-0">
               <h3 className="truncate text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                {p.brandName}
+                {p.brandName || p.domain || p.url}
               </h3>
               <p className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
                 {[p.domain || p.url, p.category].filter(Boolean).join(" · ")}
@@ -453,22 +510,39 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onRun(p)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: "var(--series-1)" }}>
-            Run this project
+          {serverSetup?.ready ? (
+            <button type="button" disabled={busy === "auto"} onClick={() => void runAutomatically(p)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--series-1)" }}>
+              Run everything
+            </button>
+          ) : null}
+          <button type="button" onClick={() => onRun(p)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${serverSetup?.ready ? "border" : "text-white"}`} style={serverSetup?.ready ? { borderColor: "var(--border-hairline)", color: "var(--text-primary)" } : { background: "var(--series-1)" }}>
+            {serverSetup?.ready ? "Run AI answers only" : "Run this project"}
           </button>
           <button type="button" onClick={() => openDraft(toDraft(p))} className="rounded-lg border px-4 py-2 text-sm font-semibold" style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
             Edit setup
           </button>
         </div>
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Running asks the {p.prompts.length} prompt{p.prompts.length === 1 ? "" : "s"} below on ChatGPT (and Google AI Overview with a SerpApi key), then saves the report here — no need to re-enter anything.
+          {serverSetup?.ready ? "Run everything also fetches competitors, keywords and traffic from DataForSEO and audits the site. It goes on with the tab closed. " : ""}
+          {serverSetup?.ready ? "Run AI answers only" : "Running"} asks the {p.prompts.length} prompt{p.prompts.length === 1 ? "" : "s"} below on ChatGPT (and Google AI Overview with a SerpApi key), then saves the report here — no need to re-enter anything.
         </p>
+
+        {error ? (
+          <p role="alert" className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: "var(--status-critical)", color: "var(--status-critical)" }}>
+            {error}
+          </p>
+        ) : null}
+        <AutoProgress key={`run-${p.id}`} projectId={p.id} starts={starts} onFinished={() => {
+            setFinishes((n) => n + 1);
+            void openSaved(p.id);
+          }} />
 
         <Panel title="Setup">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <Row label="Track by" value={SUBJECT_TYPE_LABEL[p.subjectType]} />
             <Row label="Locations" value={p.locations.join(", ") || "–"} />
             <Row label="Competitors" value={p.competitors.join(", ") || "–"} />
+            {p.markets?.length ? <Row label="Search data from" value={p.markets.map((m, i) => (i ? m.country : `${m.country} (main)`)).join(", ")} /> : null}
             <Row label="Prompts" value={String(p.prompts.length)} />
           </dl>
           {p.prompts.length ? (
@@ -485,9 +559,9 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
           ) : null}
         </Panel>
 
-        <Panel title="Semrush data" subtitle="fills rankings, traffic, topics and the forecast in this project's proposals">
+        <Panel title="Keyword and traffic data" subtitle="fills rankings, traffic, topics and the forecast in this project's proposals">
           <SemrushData
-            key={p.id}
+            key={`${p.id}-${finishes}`}
             owner={`project-${p.id}`}
             client={{ name: p.brandName, domain: p.domain ?? domainOf(p.url) ?? "", industry: p.category, market: p.locations.join(", "), competitors: p.competitors }}
           />
@@ -522,7 +596,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
         </Panel>
 
         <Panel title="Studio reports" subtitle="change the text, then send the client a link or PDF">
-          <StudioReports projectId={p.id} />
+          <StudioReports key={`${p.id}-${finishes}`} projectId={p.id} />
         </Panel>
       </div>
     );
@@ -535,7 +609,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
         <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
           Projects
         </h3>
-        <button type="button" onClick={() => openDraft({ ...emptyDraft })} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ background: "var(--series-1)" }}>
+        <button type="button" onClick={() => setCreating(true)} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ background: "var(--series-1)" }}>
           + New project
         </button>
       </div>
@@ -556,7 +630,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
                 <Favicon url={p.domain || p.url} name={p.brandName} size={36} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold" style={{ color: "var(--text-primary)" }}>
-                    {p.brandName}
+                    {p.brandName || p.domain || p.url}
                   </p>
                   <p className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
                     {[p.domain || p.url, p.category].filter(Boolean).join(" · ")}
