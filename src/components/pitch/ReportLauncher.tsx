@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api } from "@/components/report-builder/api";
 import type { PitchInput } from "@/lib/pitch/adapter";
 import type { SemrushFill } from "@/lib/pitch/semrush/types";
+import type { AuditRun } from "@/lib/pitch/techAudit";
 import { TEMPLATES, type TemplateId } from "@/lib/pitch/templates";
 
 /** Keep only the most recent N report payloads in localStorage, so opening many reports doesn't fill it up. */
@@ -91,21 +92,27 @@ export function ReportLauncher({ input, projectId }: { input: PitchInput; projec
     }
   }
 
+  /** The run with the project's latest website audit, which may be newer than the run. */
+  async function current(): Promise<PitchInput> {
+    const latest = projectId ? await api<{ audit: AuditRun | null }>(`/api/pitch/tech-audit?project=${encodeURIComponent(projectId)}`).catch(() => null) : null;
+    return latest?.audit ? { ...input, techAudit: latest.audit.proposal } : input;
+  }
+
   const view = (template: TemplateId) =>
     open(async () => {
       // The project's Semrush data may be newer than the run, so it is fetched now rather than saved with the run.
-      const data = projectId ? await api<{ fill: SemrushFill | null }>(`/api/pitch/data/project-${projectId}`) : null;
+      const [run, data] = await Promise.all([current(), projectId ? api<{ fill: SemrushFill | null }>(`/api/pitch/data/project-${projectId}`) : null]);
       const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       try {
         pruneReports(7);
-        localStorage.setItem(`abm.report.${id}`, JSON.stringify({ ...input, semrush: data?.fill ?? undefined }));
+        localStorage.setItem(`abm.report.${id}`, JSON.stringify({ ...run, semrush: data?.fill ?? undefined }));
       } catch {
         throw new Error("This browser's storage is full or turned off, so the report can't open. Use “Edit in Studio” instead.");
       }
       return `/report?k=${id}&layout=${template}${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`;
     });
 
-  const edit = (template: TemplateId) => open(async () => `/report/edit?id=${(await api<{ id: string }>("/api/reports/from-run", "POST", { input, template, projectId })).id}`);
+  const edit = (template: TemplateId) => open(async () => `/report/edit?id=${(await api<{ id: string }>("/api/reports/from-run", "POST", { input: await current(), template, projectId })).id}`);
 
   const button = "rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-60";
   return (

@@ -3,6 +3,7 @@
  * the links that open each report, and what the uploaded files already cover. Pure, used by the browser and the server.
  */
 
+import { sectionOf } from "@/lib/siteSection";
 import { cleanDomain } from "../keywordMatrix";
 import { sameSite } from "./compute";
 import type { DataFileMeta } from "./types";
@@ -72,8 +73,8 @@ export function exportTarget(website: string): { q: string; type: "domain" | "su
   const address = /^https?:\/\//i.test(website.trim()) ? website.trim() : `https://${website.trim()}`;
   const domain = cleanDomain(address);
   const url = URL.canParse(address) ? new URL(address) : null;
-  const path = (url?.pathname ?? "").replace(/\/+$/, "");
-  if (!url || !path || /^\/([a-z]{2}([-_][a-z]{2})?|home|index(\.\w+)?|(default|home)\.\w+)$/i.test(path)) return { q: domain, type: "domain", label: domain };
+  const path = sectionOf(address);
+  if (!url || !path) return { q: domain, type: "domain", label: domain };
   const page = /\.(html?|php|aspx?|jsp)$/i.test(path);
   return { q: `${url.origin}${path}${page ? "" : "/"}`, type: page ? "url" : "subfolder", label: `${domain}${path}` };
 }

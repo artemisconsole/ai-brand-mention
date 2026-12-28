@@ -5,6 +5,7 @@ import { Panel } from "@/components/tracking/ui";
 import { StudioReports } from "@/components/report-builder/StudioReports";
 import { ReportLauncher } from "./ReportLauncher";
 import { SemrushData } from "./SemrushData";
+import { SiteAuditPanel } from "./SiteAuditPanel";
 import type { PitchProject } from "@/lib/pitch/projects";
 import type { RunRecord } from "@/lib/pitch/runs";
 import { parseKeywordMatrixTsv } from "@/lib/pitch/keywordMatrix";
@@ -461,7 +462,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
           </button>
         </div>
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Running asks the {p.prompts.length} prompt{p.prompts.length === 1 ? "" : "s"} below on ChatGPT (and Google AI Overview with a SerpApi key), then saves the report here — no need to re-enter anything.
+          Running asks the {p.prompts.length} prompt{p.prompts.length === 1 ? "" : "s"} below on ChatGPT (and Google AI Overview with a SerpApi key), audits the website, then saves the report here — no need to re-enter anything.
         </p>
 
         <Panel title="Setup">
@@ -493,6 +494,8 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
             guide={p.url || p.domain ? { website: p.url || p.domain || "", locations: p.locations } : undefined}
           />
         </Panel>
+
+        <SiteAuditPanel key={`audit-${p.id}`} projectId={p.id} website={p.url || p.domain || ""} />
 
         <Panel title="Run history" subtitle="saved reports for this project">
           {runs === null ? (

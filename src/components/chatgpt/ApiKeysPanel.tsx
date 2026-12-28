@@ -43,6 +43,21 @@ export function ApiKeysPanel({
   const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
   const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
   const [claudeCheck, setClaudeCheck] = useState<KeyStatus>({ state: "idle" });
+  // Only the website audit uses this key, and it reads it from this browser's storage (see runAudit.ts).
+  const [pageSpeedKey, setPageSpeedKey] = useState(() => {
+    try {
+      return typeof window === "undefined" ? "" : (localStorage.getItem("abm.pageSpeedKey") ?? "");
+    } catch {
+      return "";
+    }
+  });
+  function savePageSpeedKey(value: string) {
+    setPageSpeedKey(value);
+    try {
+      if (value.trim()) localStorage.setItem("abm.pageSpeedKey", value.trim());
+      else localStorage.removeItem("abm.pageSpeedKey");
+    } catch {}
+  }
 
   useEffect(() => {
     const key = anthropicApiKey.trim();
@@ -146,7 +161,7 @@ export function ApiKeysPanel({
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="anthropicApiKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
-            Claude API key <span style={{ color: "var(--text-muted)" }}>(for the technical website audit)</span>
+            Claude API key <span style={{ color: "var(--text-muted)" }}>(for sorting keywords and writing up the website audit)</span>
           </label>
           <input
             id="anthropicApiKey"
@@ -154,11 +169,33 @@ export function ApiKeysPanel({
             autoComplete="off"
             value={anthropicApiKey}
             onChange={(e) => setAnthropicApiKey(e.target.value)}
-            placeholder={serverKey ? "sk-ant-... (empty: uses the server's key)" : "sk-ant-... (empty: audit is skipped)"}
+            placeholder={serverKey ? "sk-ant-... (empty: uses the server's key)" : "sk-ant-... (empty: the audit uses its own words)"}
             className="rounded border px-3 py-2 text-sm outline-none"
             style={inputStyle}
           />
           <KeyStatusLine status={claudeCheck} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="pageSpeedKey" className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+            Google PageSpeed key{" "}
+            <span style={{ color: "var(--text-muted)" }}>
+              (free, adds speed to the website audit;{" "}
+              <a href="https://developers.google.com/speed/docs/insights/v5/get-started#APIKey" target="_blank" rel="noreferrer" className="underline">
+                get one
+              </a>
+              )
+            </span>
+          </label>
+          <input
+            id="pageSpeedKey"
+            type="password"
+            autoComplete="off"
+            value={pageSpeedKey}
+            onChange={(e) => savePageSpeedKey(e.target.value)}
+            placeholder="AIza... (empty: speed isn't measured)"
+            className="rounded border px-3 py-2 text-sm outline-none"
+            style={inputStyle}
+          />
         </div>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>

@@ -17,6 +17,7 @@ import { ApiKeysPanel } from "@/components/chatgpt/ApiKeysPanel";
 import { SerpUsagePanel } from "@/components/chatgpt/SerpUsagePanel";
 import { ClaudeUsagePanel } from "@/components/chatgpt/ClaudeUsagePanel";
 import { ProjectsView } from "@/components/pitch/ProjectsView";
+import { runAudit } from "@/components/pitch/runAudit";
 import { StudioView } from "@/components/report-builder/StudioView";
 import { buildPitchDetail, type PitchInput } from "@/lib/pitch/adapter";
 import type { PitchDetail, TechAudit, KeywordRankings, TrafficAndTopics, KeywordMatrix } from "@/lib/pitch/types";
@@ -103,6 +104,8 @@ interface RunState {
   trafficAndTopics: TrafficAndTopics | null;
   /** Buyer keyword ranking matrix parsed from a pasted Semrush export. */
   keywordMatrix: KeywordMatrix | null;
+  /** The answers are in, and the report's icons, text, audit and rankings are still being fetched. */
+  finishing: boolean;
 }
 
 type View = "projects" | "run" | "studio" | "usage" | "settings";
@@ -142,6 +145,7 @@ const initialState: RunState = {
   keywordRankings: null,
   trafficAndTopics: null,
   keywordMatrix: null,
+  finishing: false,
 };
 
 /** The computed facts GPT-5.5 writes the report prose from (no prose of our own, just the numbers). */
@@ -318,6 +322,16 @@ export function ChatGptTab() {
     });
     setSerpLocation("");
 
+    // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL. It is read while the
+    // prompts are asked, because both take a while.
+    const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
+    const auditJob: Promise<TechAudit | null> = auditUrl
+      ? runAudit({ url: auditUrl, projectId: projectForSave?.id, signal: controller.signal }).then(
+          (a) => a.proposal,
+          () => null,
+        )
+      : Promise.resolve(null);
+
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -365,7 +379,7 @@ export function ChatGptTab() {
       return;
     }
 
-    setState((s) => ({ ...s, running: false }));
+    setState((s) => ({ ...s, running: false, finishing: cap.summary !== null && cap.leaderboard !== null }));
     void reload();
 
     // Enrich the report: fetch each brand's favicon from its website, and have GPT-5.5 write the summary,
@@ -378,8 +392,6 @@ export function ChatGptTab() {
     let keywordRankings: KeywordRankings | null = null;
     let trafficAndTopics: TrafficAndTopics | null = null;
     let keywordMatrix: KeywordMatrix | null = null;
-    // The website to audit: a project's own URL, or the tracked subject when it is a domain/URL.
-    const auditUrl = projectForSave?.url?.trim() || (body.subjectType && body.subjectType !== "brand" ? brand : "");
     if (cap.summary && cap.leaderboard) {
       const baseInput: PitchInput = {
         brand,
@@ -408,17 +420,12 @@ export function ChatGptTab() {
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null)
           : Promise.resolve(null),
-        auditUrl
-          ? fetch("/api/pitch/tech-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: auditUrl, anthropicKey: body.anthropicApiKey }) })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
-          : Promise.resolve(null),
+        auditJob,
       ]);
       brandDomains = (sites?.domains ?? {}) as Record<string, string>;
       brandFavicons = (sites?.favicons ?? {}) as Record<string, string>;
       if (copyRes && (copyRes.summary || copyRes.insight || (copyRes.opportunities?.length ?? 0) > 0)) copy = copyRes;
-      // Keep a real audit (not the no-key mock) with at least one check.
-      if (auditRes?.audit && !auditRes.audit.mock && (auditRes.audit.checks?.length ?? 0) > 0) techAudit = auditRes.audit as TechAudit;
+      techAudit = auditRes;
       // Seed the buyer keyword matrix from the project's stored Semrush export, so the proposal report
       // shows real SERP positions. Uses the resolved brand domains to label the client's own column.
       if (projectForSave?.keywordMatrixTsv?.trim()) {
@@ -479,6 +486,7 @@ export function ChatGptTab() {
         // Traffic & topics are optional.
       }
       if (trafficAndTopics) setState((s) => ({ ...s, trafficAndTopics }));
+      setState((s) => ({ ...s, finishing: false }));
     }
 
     // Project run: save the report (compact, re-buildable for any agency) to the project's history.
@@ -708,7 +716,11 @@ export function ChatGptTab() {
             Results
           </h3>
           <div className="flex items-center gap-2">
-            {brandMode && state.leaderboard ? (
+            {brandMode && state.leaderboard && state.finishing ? (
+              <span role="status" className="text-xs" style={{ color: "var(--text-muted)" }}>
+                Finishing the report: icons, text, website audit…
+              </span>
+            ) : brandMode && state.leaderboard ? (
               <ReportLauncher
                 projectId={projectRun?.id}
                 input={{

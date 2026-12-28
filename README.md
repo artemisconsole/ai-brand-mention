@@ -80,6 +80,27 @@ estimates traffic and search demand; the report labels those as AI estimates unt
 forecast starts from non-brand visits, because the search demand it adds is non-brand too. Its formula is in
 `src/lib/pitch/forecast.ts`; `scripts/forecast.mjs` in the Claude Code edition uses the same one.
 
+### Website audit
+
+A project run audits the client's website while the prompts are asked; **Run audit** on the project page does it alone. It
+reads up to 150 pages the way a search engine does and checks them against 328 issues: the whole
+[Screaming Frog issue library](https://www.screamingfrog.co.uk/seo-spider/issues/) and four checks for AI search. The page
+lists every issue with its addresses, and **Download CSV** uses Screaming Frog's columns.
+
+- `src/lib/audit/issues.json` is the catalogue. Names, types and priorities follow the library; the explanations are ours.
+- `crawl.ts` reads the site, `page.ts` one page, `checks.ts` has one check per issue, `catalog.ts` the score and what comes
+  first. All of it is plain code, so the same site gives the same result.
+- In a proposal, related issues become one job (`summary.ts`). With a Claude key, Claude words the jobs; a sentence with a
+  figure the crawl didn't measure is thrown away.
+- It keeps to robots.txt, slows down when the server asks, and stops when a site turns crawlers away.
+- With a free Google PageSpeed key (Settings, or `PAGESPEED_API_KEY` on the server) it also measures the start page's speed.
+- What it can't check is listed with the reason: JavaScript and most accessibility rules need a browser, others Search
+  Console or Analytics.
+
+The `/tech-audit` skill in `artemisconsole/seo-geo-pipeline` runs the same engine, with a browser. `npm run build:audit-cli`
+bundles it into `build/site-audit.mjs`; copy that to `scripts/site_audit.mjs` there after changing `src/lib/audit` or
+`tools/site-audit`.
+
 ### Adding a proposal template
 
 1. Write a renderer next to `src/components/pitch/proposal/renderProposalV1.ts`. Build it from the cards in `parts.ts`,
