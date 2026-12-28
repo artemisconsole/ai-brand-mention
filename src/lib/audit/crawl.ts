@@ -61,7 +61,7 @@ export interface CrawlOptions {
   maxPages: number;
   maxMs: number;
   concurrency?: number;
-  /** Read only addresses under this path, such as one hotel of a chain. */
+  /** Read only the pages belonging to this path, such as one hotel of a chain. */
   section?: string | null;
   onProgress?: (pages: number, found: number) => void;
 }
@@ -69,6 +69,16 @@ export interface CrawlOptions {
 const FILE = /\.(pdf|jpe?g|png|gif|webp|avif|svg|ico|css|js|mjs|json|xml|txt|zip|rar|gz|docx?|xlsx?|pptx?|mp[34]|m4[av]|webm|mov|avi|woff2?|ttf|eot|ics|csv|rss|atom)$/i;
 /** Machinery of common site builders: not pages, and noisy when requested. */
 const NOT_A_PAGE = /\/(wp-json|wp-admin|wp-login\.php|xmlrpc\.php|cdn-cgi|feed)(\/|$)|\/feed\/?$/i;
+/**
+ * Whether an address belongs to a section. A chain's site often spreads a hotel over several folders
+ * (/hotels/lake-hotel, /dining/lake-hotel-bistro, /vi/hotels/lake-hotel), so a telling last part counts anywhere.
+ */
+export function belongsTo(section: string, url: string): boolean {
+  const { pathname } = new URL(url);
+  if (pathname === section || pathname.startsWith(`${section}/`)) return true;
+  const name = section.split("/").at(-1)!.toLowerCase();
+  return name.length >= 8 && /[-_]/.test(name) && pathname.toLowerCase().includes(name);
+}
 const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, "");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -137,7 +147,7 @@ export async function crawl(startUrl: string, options: CrawlOptions): Promise<Si
   const host = bareHost(new URL(start).host);
   const section = options.section ?? null;
   const ours = (url: string) => bareHost(new URL(url).host) === host;
-  const inSection = (url: string) => !section || new URL(url).pathname.startsWith(section) || `${new URL(url).pathname}/` === section;
+  const inSection = (url: string) => !section || belongsTo(section, url);
 
   const [robotsRes, llms, plain] = await Promise.all([request(`${origin}/robots.txt`, "GET", 8000), request(`${origin}/llms.txt`, "GET", 8000), origin.startsWith("https:") ? request(`${origin.replace("https:", "http:")}/`, "GET", 8000) : null]);
   const isText = (r: { status: number; body: string }) => r.status === 200 && Boolean(r.body.trim()) && !/^\s*</.test(r.body);
@@ -262,7 +272,8 @@ export async function crawl(startUrl: string, options: CrawlOptions): Promise<Si
   add(start);
   const linksDone = await drain(maxPages);
   await sitemapsRead;
-  site.complete = linksDone && turnedAway === 0;
+  // The rest of the site may link to a section too, so nothing in it can be called unlinked.
+  site.complete = linksDone && turnedAway === 0 && !section;
 
   // What is left of the limit goes to pages only the sitemap or other tags name.
   if (linksDone) {
@@ -281,6 +292,20 @@ export async function crawl(startUrl: string, options: CrawlOptions): Promise<Si
   }
   const extra = [...named].filter((u) => site.addresses.get(u)?.status == null).slice(0, 60);
   await each(extra, workers, until + 10_000, (url) => visit(url));
+
+  /* Linked pages that weren't read: too many, or outside the section. Whether they work is still worth knowing. */
+  const unread = [...site.addresses.values()].filter((a) => a.status === null && !a.blocked && a.inlinks.length > 0 && !NOT_A_PAGE.test(new URL(a.url).pathname)).slice(0, 150);
+  await each(unread, workers, until + 20_000, async (a) => {
+    if (!mayRead(a.url)) {
+      a.blocked = true;
+      return;
+    }
+    let res = await request(a.url, "HEAD", 8000);
+    if (res.status >= 400 || res.status === 0) res = await request(a.url, "GET", 8000);
+    if (challenge(res.status, res.headers, res.body)) return;
+    Object.assign(a, { status: res.status, headers: res.headers, type: res.headers["content-type"] ?? "", error: res.error });
+    if (res.status >= 300 && res.status < 400 && res.headers.location && URL.canParse(res.headers.location, a.url)) a.redirectTo = tidy(new URL(res.headers.location, a.url).href);
+  });
 
   /* Files of the site, and links to other sites */
   const files = new Map<string, { from: string; kind: string }>();

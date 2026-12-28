@@ -68,8 +68,8 @@ export interface PageFacts {
   /** The text people read, menus and footer left out, and the paragraphs only. */
   text: string;
   paragraphs: string;
-  /** Accessibility problems that show in the HTML: axe rule → where. */
-  a11y: Map<string, string>;
+  /** Accessibility problems that show in the HTML: axe rule → where, once per place. */
+  a11y: Map<string, string[]>;
 }
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -110,7 +110,9 @@ export function readPage(html: string, address: string): PageFacts {
     text: "", paragraphs: "", a11y: new Map(),
   };
   const flag = (rule: string, where: string) => {
-    if (!page.a11y.has(rule)) page.a11y.set(rule, clip(squash(where)));
+    const places = page.a11y.get(rule) ?? [];
+    page.a11y.set(rule, places);
+    places.push(clip(squash(where), 120));
   };
 
   /* Where we are */
@@ -159,7 +161,9 @@ export function readPage(html: string, address: string): PageFacts {
         const opaque = inside("noscript", "template", "svg");
 
         /* The document's frame */
-        if (name === "html") {
+        if (name === "html" && htmlSeen) {
+          // A second document pasted into the page: browsers keep the first one's language.
+        } else if (name === "html") {
           htmlSeen = true;
           page.lang = (a.lang ?? "").trim();
           page.amp.isAmp = "amp" in a || "⚡" in a;
@@ -202,7 +206,7 @@ export function readPage(html: string, address: string): PageFacts {
           if (metaCount === 1 && a.charset?.toLowerCase() === "utf-8") page.charsetFirst = true;
           if (key === "description") page.descriptions.push({ text: squash(content), inHead });
           else if (key === "robots" || key === "googlebot") page.robots.push({ text: content.toLowerCase(), inHead });
-          else if (key === "viewport") page.viewport = content;
+          else if (key === "viewport") page.viewport ??= content;
           else if (key === "fragment" && content.trim() === "!") page.metaFragment = true;
           else if (/^og:(title|image)$/.test(key) && content) page.openGraph = true;
           if (a["http-equiv"]?.toLowerCase() === "refresh") page.metaRefresh = content;

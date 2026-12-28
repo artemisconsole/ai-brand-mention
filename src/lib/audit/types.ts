@@ -27,6 +27,8 @@ export interface Hit {
   url: string;
   /** What was found there, such as the title or the broken link. */
   note?: string;
+  /** Each image, link or element concerned, when there are several. The first ones; the note has the full number. */
+  items?: string[];
 }
 
 export interface Finding {
@@ -36,6 +38,8 @@ export interface Finding {
   of: number;
   /** The first ones; `count` is the full number. */
   hits: Hit[];
+  /** Listed because the library lists it, but harmless as it was found here. */
+  minor?: boolean;
 }
 
 export interface Vitals {
@@ -50,7 +54,7 @@ export interface Vitals {
 
 export interface SiteAudit {
   url: string;
-  /** The part of the site that was read, when it wasn't all of it: "/en/hotel-name/". */
+  /** The path given, when only the pages belonging to it were read: "/hotels/lake-hotel". */
   section: string | null;
   startedAt: string;
   finishedAt: string;

@@ -33,7 +33,7 @@ export async function auditSite(website: string, options: AuditOptions): Promise
   if (!URL.canParse(address) || !new URL(address).hostname.includes(".")) throw new AuditError("That isn't a website address.");
   const startedAt = new Date().toISOString();
   const path = sectionOf(address);
-  const section = path && !/\.\w+$/.test(path) ? `${path}/` : null;
+  const section = path && !/\.\w+$/.test(path) ? path : null;
 
   const speed: Promise<PageSpeed | { error: string } | null> = options.pageSpeedKey
     ? pageSpeed(address, options.pageSpeedKey, AbortSignal.timeout(110_000)).catch((e: Error) => ({ error: e.message }))

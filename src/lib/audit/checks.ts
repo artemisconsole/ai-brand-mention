@@ -1,7 +1,7 @@
 /** One check per issue: from what the crawl saw to the addresses that have the problem. Pure. */
 
 import type { Address, Site } from "./crawl";
-import { tidy } from "./crawl";
+import { belongsTo, tidy } from "./crawl";
 import { ISSUES } from "./catalog";
 import { countWords, HTML_RULES, type HeadLink, type PageFacts } from "./page";
 import { AI_CRAWLERS, allowed } from "./robots";
@@ -19,7 +19,7 @@ interface Ctx {
   amp: Read[];
   sitemapUrls: Set<string>;
 }
-type Result = { hits: Hit[]; of: number };
+type Result = { hits: Hit[]; of: number; minor?: boolean };
 type Check = (c: Ctx) => Result;
 
 const clip = (s: string, n = 140) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -65,29 +65,41 @@ function whyNot(site: Site, url: string): string | null {
 }
 
 /* ---- Building blocks ---- */
+/** What a check says about a page: nothing, "yes", a note, or a note with every element concerned. */
+type Said = string | boolean | null | undefined | { note: string; items: string[] };
+const hit = (url: string, said: Said): Hit[] => {
+  if (!said) return [];
+  if (typeof said === "object") return [{ url, note: clip(said.note), items: said.items.map((i) => clip(i, 160)) }];
+  return [{ url, ...(typeof said === "string" ? { note: clip(said) } : {}) }];
+};
+/** "12 images", and which ones. */
+const several = <T,>(list: T[], one: string, show: (item: T) => string): Said => {
+  if (!list.length) return null;
+  const items = [...new Set(list.map(show))];
+  return { note: count(list.length, one), items };
+};
 const on =
-  (list: "pages" | "indexable" | "amp", test: (a: Read, c: Ctx) => string | boolean | null | undefined): Check =>
+  (list: "pages" | "indexable" | "amp", test: (a: Read, c: Ctx) => Said): Check =>
   (c) => ({
     of: (list === "amp" ? c.pages : c[list]).length,
-    hits: c[list].flatMap((a) => {
-      const r = test(a, c);
-      return r ? [{ url: a.url, ...(typeof r === "string" ? { note: clip(r) } : {}) }] : [];
-    }),
+    hits: c[list].flatMap((a) => hit(a.url, test(a, c))),
   });
 const addresses =
-  (test: (a: Address, c: Ctx) => string | boolean | null | undefined, among: (a: Address) => boolean = () => true): Check =>
+  (test: (a: Address, c: Ctx) => Said, among: (a: Address) => boolean = () => true): Check =>
   (c) => {
     const list = c.all.filter(among);
     return {
       of: list.length,
-      hits: list.flatMap((a) => {
-        const r = test(a, c);
-        return r ? [{ url: a.url, ...(typeof r === "string" ? { note: clip(r) } : {}) }] : [];
-      }),
+      hits: list.flatMap((a) => hit(a.url, test(a, c))),
     };
   };
 const tried = (a: Address) => a.status !== null || a.blocked;
 const linkedFrom = (a: Address) => (a.inlinks[0] ? `linked from ${path(a.inlinks[0].from)}` : "");
+/** A note about an address, with the pages that link to it and the words they use. */
+const withLinks = (a: Address, note: string): Said => {
+  const from = [...new Set(a.inlinks.map((l) => `${path(l.from)}${l.text ? ` “${clip(l.text, 60)}”` : ""}`))];
+  return from.length ? { note: `${note}, linked from ${from.length === 1 ? from[0] : count(new Set(a.inlinks.map((l) => l.from)).size, "page")}`, items: from.length > 1 ? from.map((f) => `from ${f}`) : [] } : note;
+};
 /** Pages sharing a value with another page. */
 const shared =
   (value: (a: Read) => string): Check =>
@@ -100,7 +112,6 @@ const shared =
     return { of: c.indexable.length, hits: [...groups.values()].filter((g) => g.length > 1).sort((a, b) => b.length - a.length).flatMap((g) => g.map((a) => ({ url: a.url, note: clip(`${g.length} pages: “${value(a)}”`) }))) };
   };
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-const listed = (items: string[], n = 3) => clip([...new Set(items)].slice(0, n).join(", ") + (new Set(items).size > n ? ", …" : ""));
 const quoted = (s: string, unit = "characters") => `${s.length} ${unit}: “${s}”`;
 
 /* ---- How wide a text is in Google's results (Arial), in thousandths of the font size ---- */
@@ -222,6 +233,7 @@ const partners = (a: Read, c: Ctx) =>
 const sameLanguage = (a: string, b: string) => a.toLowerCase().split(/[-_]/)[0] === b.toLowerCase().split(/[-_]/)[0];
 
 /* ---- Links ---- */
+const link = (l: { raw: string; text: string }) => `${l.raw}${l.text ? ` “${clip(l.text, 60)}”` : ""}`;
 const VAGUE = /^(click( here)?|here|more|read more|learn more|find out more|see more|view more|view|details|more info(rmation)?|this|this page|link|go|continue|xem( thêm)?|xem chi tiết|chi tiết|tại đây|đọc tiếp|tìm hiểu thêm)\W*$/i;
 const internal = (a: Read, c: Ctx) => a.page.links.filter((l) => l.href && new URL(l.href).host.replace(/^www\./, "") === c.site.host);
 /** Links to the site's other pages: "#" and links to the page itself are controls, not navigation. */
@@ -252,7 +264,7 @@ const title = (a: Read) => a.page.titles.find((t) => t.text)?.text ?? "";
 const description = (a: Read) => a.page.descriptions.find((t) => t.text)?.text ?? "";
 const headings = (a: Read, level: number) => a.page.headings.filter((h) => h.level === level && (h.text || h.alt));
 const first = (a: Read, level: number) => headings(a, level)[0]?.text ?? "";
-const url = (test: (u: URL, raw: string) => boolean) => addresses((a) => test(new URL(a.url), a.url) && (linkedFrom(a) || true), (a) => a.status === 200 || a.blocked);
+const url = (test: (u: URL, raw: string) => boolean) => addresses((a) => test(new URL(a.url), a.url) && (linkedFrom(a) || true), (a) => isRead(a) || a.blocked);
 const files = (test: (f: { status: number; bytes: number; type: string; kind: string }, u: string) => string | null, kinds: string[]): Check => (c) => {
   const list = [...c.site.files].filter(([, f]) => kinds.includes(f.kind));
   return { of: list.length, hits: list.flatMap(([u, f]) => (test(f, u) ? [{ url: u, note: clip(`${test(f, u)}, on ${path(f.from)}`) }] : [])) };
@@ -266,24 +278,24 @@ const external = (test: (status: number) => boolean, say: (status: number) => st
 const kb = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`);
 const whole = (hits: Hit[]): Result => ({ hits, of: 1 });
 
-const ampOnly = (test: (a: Read, c: Ctx) => string | boolean | null) => on("amp", test);
+const ampOnly = (test: (a: Read, c: Ctx) => Said) => on("amp", test);
 
 export const CHECKS: Record<string, Check> = {
   /* Response codes */
-  "response-codes/internal-no-response": addresses((a) => a.status === 0 && `${a.error}, ${linkedFrom(a)}`, tried),
-  "response-codes/internal-client-error-4xx": addresses((a) => a.status !== null && a.status >= 400 && a.status < 500 && a.status !== 429 && `${a.status}, ${linkedFrom(a)}`, tried),
-  "response-codes/internal-server-error-5xx": addresses((a) => a.status !== null && a.status >= 500 && `${a.status}, ${linkedFrom(a)}`, tried),
+  "response-codes/internal-no-response": addresses((a) => a.status === 0 && withLinks(a, a.error ?? "no answer"), tried),
+  "response-codes/internal-client-error-4xx": addresses((a) => a.status !== null && a.status >= 400 && a.status < 500 && a.status !== 429 && withLinks(a, `error ${a.status}`), tried),
+  "response-codes/internal-server-error-5xx": addresses((a) => a.status !== null && a.status >= 500 && withLinks(a, `error ${a.status}`), tried),
   "response-codes/internal-redirect-loop": addresses((a, c) => a.redirectTo !== null && redirectChain(c.site, a).loop, tried),
-  "response-codes/internal-blocked-by-robots-txt": addresses((a) => a.blocked && linkedFrom(a), tried),
+  "response-codes/internal-blocked-by-robots-txt": addresses((a) => a.blocked && withLinks(a, "blocked"), tried),
   "response-codes/internal-blocked-resource": on("pages", (a, c) => {
     const blocked = a.page.resources.filter((r) => r.href && r.kind !== "frame" && new URL(r.href).host.replace(/^www\./, "") === c.site.host && !readable(c.site, r.href)).map((r) => path(r.href!));
-    return blocked.length > 0 && listed(blocked);
+    return several(blocked, "file", (b) => b);
   }),
   "response-codes/internal-redirect-chains": addresses((a, c) => {
     const { hops, loop } = redirectChain(c.site, a);
     return !loop && hops.length > 2 && hops.map(path).join(" → ");
   }, tried),
-  "response-codes/internal-redirection-3xx": addresses((a) => a.redirectTo !== null && a.inlinks.length > 0 && `${a.status} to ${a.redirectTo}, ${linkedFrom(a)}`, tried),
+  "response-codes/internal-redirection-3xx": addresses((a) => a.redirectTo !== null && a.inlinks.length > 0 && withLinks(a, `${a.status} to ${a.redirectTo}`), tried),
   "response-codes/internal-redirection-meta-refresh": on("pages", (a) => /url\s*=/i.test(a.page.metaRefresh ?? "") && a.page.metaRefresh),
   "response-codes/internal-redirection-http-refresh": on("pages", (a) => a.headers.refresh),
   "response-codes/external-no-response": external((s) => s === 0, () => "no answer"),
@@ -298,16 +310,16 @@ export const CHECKS: Record<string, Check> = {
   },
   "security/mixed-content": on("pages", (a) => {
     const http = a.url.startsWith("https:") ? a.page.resources.filter((r) => /^http:/i.test(r.raw)).map((r) => r.raw) : [];
-    return http.length > 0 && listed(http, 2);
+    return several(http, "file", (h) => h);
   }),
-  "security/form-url-insecure": on("pages", (a) => a.page.forms.find((f) => /^http:/i.test(f))),
+  "security/form-url-insecure": on("pages", (a) => several(a.page.forms.filter((f) => /^http:/i.test(f)), "form", (f) => f)),
   "security/form-on-http-url": on("pages", (a) => a.url.startsWith("http:") && a.page.forms.length > 0),
   "security/missing-hsts-header": on("pages", (a) => a.url.startsWith("https:") && !a.headers["strict-transport-security"]),
   "security/unsafe-cross-origin-links": on("pages", (a, c) => {
     const bad = outbound(a, c).filter((l) => l.newTab && !l.noopener);
-    return bad.length > 0 && `${count(bad.length, "link")}, such as ${bad[0].raw}`;
+    return several(bad, "link", link);
   }),
-  "security/protocol-relative-resource-links": on("pages", (a) => a.page.resources.find((r) => /^\/\//.test(r.raw))?.raw),
+  "security/protocol-relative-resource-links": on("pages", (a) => several(a.page.resources.filter((r) => /^\/\//.test(r.raw)), "file", (r) => r.raw)),
   "security/missing-content-security-policy-header": lacks("content-security-policy"),
   "security/missing-x-content-type-options-header": lacks("x-content-type-options", (v) => /nosniff/i.test(v)),
   "security/missing-x-frames-options-header": on("pages", (a) => !/deny|sameorigin/i.test(a.headers["x-frame-options"] ?? "") && !/frame-ancestors/i.test(a.headers["content-security-policy"] ?? "")),
@@ -334,7 +346,7 @@ export const CHECKS: Record<string, Check> = {
       } catch {}
       return isRead(target) && !target.page.ids.has(id) && !target.page.ids.has(hashPart);
     });
-    return broken.length > 0 && listed(broken.map((l) => l.raw));
+    return several(broken, "link", link);
   }),
   "url/non-ascii-characters": url((u) => /%[89a-f][0-9a-f]/i.test(u.pathname)),
   "url/uppercase": url((u) => /[A-Z]/.test(u.pathname.replace(/%[0-9A-F]{2}/gi, ""))),
@@ -350,7 +362,7 @@ export const CHECKS: Record<string, Check> = {
 
   /* Titles */
   "page-titles/page-title-missing": on("indexable", (a) => !title(a)),
-  "page-titles/multiple": on("indexable", (a) => a.page.titles.length > 1 && listed(a.page.titles.map((t) => `“${t.text}”`))),
+  "page-titles/multiple": on("indexable", (a) => a.page.titles.length > 1 && several(a.page.titles, "title", (t) => t.text)),
   "page-titles/page-title-outside-head": outsideHead((p) => p.titles),
   "page-titles/duplicate": shared(title),
   "page-titles/over-60-characters": on("indexable", (a) => title(a).length > 60 && quoted(title(a))),
@@ -360,7 +372,7 @@ export const CHECKS: Record<string, Check> = {
   "page-titles/same-as-h1": on("indexable", (a) => title(a) !== "" && title(a).toLowerCase() === first(a, 1).toLowerCase() && `“${title(a)}”`),
 
   /* Meta descriptions */
-  "meta-description/meta-description-multiple": on("indexable", (a) => a.page.descriptions.length > 1 && `${a.page.descriptions.length} descriptions`),
+  "meta-description/meta-description-multiple": on("indexable", (a) => a.page.descriptions.length > 1 && several(a.page.descriptions, "description", (d) => d.text)),
   "meta-description/meta-description-outside-head": outsideHead((p) => p.descriptions),
   "meta-description/meta-description-missing": on("indexable", (a) => !description(a)),
   "meta-description/meta-description-duplicate": shared(description),
@@ -371,13 +383,13 @@ export const CHECKS: Record<string, Check> = {
 
   /* Headings */
   "h1/h1-missing": on("indexable", (a) => !headings(a, 1).length),
-  "h1/h1-multiple": on("indexable", (a) => headings(a, 1).length > 1 && listed(headings(a, 1).map((h) => `“${h.text || h.alt}”`))),
+  "h1/h1-multiple": on("indexable", (a) => headings(a, 1).length > 1 && several(headings(a, 1), "H1", (h) => h.text || h.alt)),
   "h1/alt-text-in-h1": on("indexable", (a) => headings(a, 1).find((h) => h.alt)?.alt),
   "h1/h1-non-sequential": on("indexable", (a) => headings(a, 1).length > 0 && a.page.headings[0].level !== 1 && `h${a.page.headings[0].level} first: “${a.page.headings[0].text}”`),
   "h1/h1-duplicate": shared((a) => first(a, 1)),
   "h1/h1-over-70-characters": on("indexable", (a) => first(a, 1).length > 70 && quoted(first(a, 1))),
   "h2/h2-missing": on("indexable", (a) => !headings(a, 2).length),
-  "h2/h2-multiple": on("indexable", (a) => headings(a, 2).length > 1 && count(headings(a, 2).length, "H2")),
+  "h2/h2-multiple": on("indexable", (a) => headings(a, 2).length > 1 && several(headings(a, 2), "H2", (h) => h.text || h.alt)),
   "h2/h2-non-sequential": on("indexable", (a) => {
     const i = a.page.headings.findIndex((h) => h.level === 1);
     const next = a.page.headings[i + 1];
@@ -385,8 +397,8 @@ export const CHECKS: Record<string, Check> = {
   }),
   "h2/h2-duplicate": shared((a) => first(a, 2)),
   "h2/h2-over-70-characters": on("indexable", (a) => {
-    const long = headings(a, 2).find((h) => h.text.length > 70);
-    return long && quoted(long.text);
+    const long = headings(a, 2).filter((h) => h.text.length > 70);
+    return several(long, "H2", (h) => `${h.text.length} characters: ${h.text}`);
   }),
 
   /* Content */
@@ -419,32 +431,27 @@ export const CHECKS: Record<string, Check> = {
 
   /* Images */
   "images/missing-alt-text": on("pages", (a) => {
-    const n = a.page.images.filter((i) => i.alt === "");
-    return n.length > 0 && `${count(n.length, "image")}, such as ${n[0].src}`;
+    return several(a.page.images.filter((i) => i.alt === ""), "image", (i) => i.src);
   }),
   "images/missing-alt-attribute": on("pages", (a) => {
-    const n = a.page.images.filter((i) => i.alt === null);
-    return n.length > 0 && `${count(n.length, "image")}, such as ${n[0].src}`;
+    return several(a.page.images.filter((i) => i.alt === null), "image", (i) => i.src);
   }),
-  "images/background-images": on("pages", (a) => a.page.backgrounds.length > 0 && `${count(a.page.backgrounds.length, "image")}, such as ${a.page.backgrounds[0]}`),
+  "images/background-images": on("pages", (a) => several(a.page.backgrounds, "image", (b) => b)),
   "images/over-100-kb": files((f) => (f.status === 200 && f.bytes > 100_000 ? kb(f.bytes) : null), ["image"]),
   "images/alt-text-over-100-characters": on("pages", (a) => {
-    const long = a.page.images.find((i) => (i.alt?.length ?? 0) > 100);
-    return long && quoted(long.alt!);
+    return several(a.page.images.filter((i) => (i.alt?.length ?? 0) > 100), "image", (i) => `${i.alt!.length} characters: ${i.alt}`);
   }),
   "images/missing-size-attributes": on("pages", (a) => {
-    const n = a.page.images.filter((i) => !i.sized);
-    return n.length > 0 && `${count(n.length, "image")}, such as ${n[0].src}`;
+    return several(a.page.images.filter((i) => !i.sized), "image", (i) => i.src);
   }),
   "images/missing-image-title": on("pages", (a) => {
-    const n = a.page.images.filter((i) => !i.title);
-    return n.length > 0 && count(n.length, "image");
+    return several(a.page.images.filter((i) => !i.title), "image", (i) => i.src);
   }),
 
   /* Canonicals */
   "canonicals/multiple-conflicting": on("pages", (a) => {
     const urls = [...new Set(canonicals(a).map((l) => l.href ?? l.raw))];
-    return urls.length > 1 && listed(urls);
+    return urls.length > 1 && several(urls, "canonical", (u) => u);
   }),
   "canonicals/non-indexable-canonical": on("pages", (a, c) => {
     const target = canonicalOf(a);
@@ -534,7 +541,7 @@ export const CHECKS: Record<string, Check> = {
     const bad = partners(a, c).find((p) => noindexed(p.other));
     return bad && `${path(bad.url)} is noindex`;
   }),
-  "hreflang/incorrect-language-region-codes": on("pages", (a) => a.page.hreflang.find((h) => !validHreflang(h.lang))?.lang),
+  "hreflang/incorrect-language-region-codes": on("pages", (a) => several(a.page.hreflang.filter((h) => !validHreflang(h.lang)), "code", (h) => `${h.lang} for ${h.raw}`)),
   "hreflang/multiple-entries": on("pages", (a) => {
     const by = new Map<string, Set<string>>();
     for (const v of versions(a)) by.set(v.lang, (by.get(v.lang) ?? new Set()).add(v.url));
@@ -556,18 +563,17 @@ export const CHECKS: Record<string, Check> = {
   "hreflang/missing-x-default": on("pages", (a) => versions(a).length > 0 && !versions(a).some((v) => v.lang === "x-default")),
 
   /* JavaScript: the two that show in the HTML */
-  "javascript/uses-old-ajax-crawling-scheme-urls": on("pages", (a) => a.page.links.find((l) => l.raw.includes("#!"))?.raw),
+  "javascript/uses-old-ajax-crawling-scheme-urls": on("pages", (a) => several(a.page.links.filter((l) => l.raw.includes("#!")), "link", link)),
   "javascript/uses-old-ajax-crawling-scheme-meta-fragment-tag": on("pages", (a) => a.page.metaFragment),
 
   /* Links */
   "links/pages-with-empty-anchor-tags": on("pages", (a) => a.page.emptyLinks > 0 && count(a.page.emptyLinks, "link")),
-  "links/outlinks-to-localhost": on("pages", (a) => a.page.links.find((l) => /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(l.raw))?.raw),
-  "links/pages-with-uncrawlable-internal-outlinks": on("pages", (a) => a.page.scriptLinks.length > 0 && `${count(a.page.scriptLinks.length, "link")}, such as ${a.page.scriptLinks[0]}`),
+  "links/outlinks-to-localhost": on("pages", (a) => several(a.page.links.filter((l) => /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(l.raw)), "link", link)),
+  "links/pages-with-uncrawlable-internal-outlinks": on("pages", (a) => several(a.page.scriptLinks, "link", (l) => l)),
   "links/pages-without-internal-outlinks": on("pages", (a, c) => !onward(a, c).length),
   "links/non-indexable-page-inlinks-only": on("indexable", (a, c) => a.inlinks.length > 0 && a.inlinks.length < 500 && a.inlinks.every((l) => whyNot(c.site, l.from)) && linkedFrom(a)),
   "links/internal-nofollow-outlinks": on("pages", (a, c) => {
-    const n = onward(a, c).filter((l) => l.nofollow);
-    return n.length > 0 && `${count(n.length, "link")}, such as ${n[0].raw}`;
+    return several(onward(a, c).filter((l) => l.nofollow), "link", link);
   }),
   "links/pages-with-high-external-outlinks": on("pages", (a, c) => {
     const n = outbound(a, c).filter((l) => !l.nofollow).length;
@@ -581,12 +587,10 @@ export const CHECKS: Record<string, Check> = {
   "links/internal-nofollow-inlinks-only": on("pages", (a) => a.inlinks.length > 0 && a.inlinks.every((l) => l.nofollow)),
   "links/pages-with-high-crawl-depth": on("pages", (a) => (a.depth ?? 0) >= 4 && `${a.depth} clicks`),
   "links/internal-outlinks-with-no-anchor-text": on("pages", (a, c) => {
-    const n = onward(a, c).filter((l) => !l.text);
-    return n.length > 0 && `${count(n.length, "link")}, such as ${n[0].raw}`;
+    return several(onward(a, c).filter((l) => !l.text), "link", link);
   }),
   "links/non-descriptive-anchor-text-in-internal-outlinks": on("pages", (a, c) => {
-    const n = onward(a, c).filter((l) => VAGUE.test(l.text));
-    return n.length > 0 && `${count(n.length, "link")}, such as “${n[0].text}”`;
+    return several(onward(a, c).filter((l) => VAGUE.test(l.text)), "link", link);
   }),
 
   /* AMP */
@@ -618,8 +622,8 @@ export const CHECKS: Record<string, Check> = {
   "amp/indexable": ampOnly((a, c) => c.pages.some((p) => p.url !== a.url && p.page.amphtml && tidy(p.page.amphtml) === a.url) && whyNot(c.site, a.url) === null),
 
   /* Structured data */
-  "structured-data/rich-result-validation-errors": on("pages", (a) => missingProperties(a.page).length > 0 && listed(missingProperties(a.page))),
-  "structured-data/parse-errors": on("pages", (a) => a.page.jsonLd.flatMap((b) => ("error" in b ? [b.error] : []))[0]),
+  "structured-data/rich-result-validation-errors": on("pages", (a) => several(missingProperties(a.page), "item", (m) => m)),
+  "structured-data/parse-errors": on("pages", (a) => several(a.page.jsonLd.flatMap((b) => ("error" in b ? [b.error] : [])), "block", (e) => e)),
   "structured-data/structured-data-missing": on("indexable", (a) => !a.page.jsonLd.length && !a.page.otherStructuredData),
 
   /* Sitemaps */
@@ -627,7 +631,7 @@ export const CHECKS: Record<string, Check> = {
   "sitemaps/xml-sitemap-with-over-50k-urls": (c) => ({ of: c.site.sitemaps.length, hits: c.site.sitemaps.filter((s) => s.urls.length > 50_000).map((s) => ({ url: s.url, note: count(s.urls.length, "address", "addresses") })) }),
   "sitemaps/xml-sitemap-over-50mb": (c) => ({ of: c.site.sitemaps.length, hits: c.site.sitemaps.filter((s) => s.bytes > 50 * 1024 * 1024).map((s) => ({ url: s.url, note: kb(s.bytes) })) }),
   "sitemaps/urls-not-in-sitemap": on("indexable", (a, c) => c.site.sitemaps.length > 0 && !c.sitemapUrls.has(a.url)),
-  "sitemaps/orphan-urls": (c) => ({ of: c.sitemapUrls.size, hits: [...c.sitemapUrls].filter((u) => u !== c.site.start && new URL(u).host.replace(/^www\./, "") === c.site.host && (!c.site.section || new URL(u).pathname.startsWith(c.site.section)) && !c.site.addresses.get(u)?.inlinks.length).map((u) => ({ url: u })) }),
+  "sitemaps/orphan-urls": (c) => ({ of: c.sitemapUrls.size, hits: [...c.sitemapUrls].filter((u) => u !== c.site.start && new URL(u).host.replace(/^www\./, "") === c.site.host && (!c.site.section || belongsTo(c.site.section, u)) && !c.site.addresses.get(u)?.inlinks.length).map((u) => ({ url: u })) }),
   "sitemaps/non-indexable-urls-in-sitemap": (c) => ({ of: [...c.sitemapUrls].filter((u) => c.site.addresses.get(u)?.status != null || c.site.addresses.get(u)?.blocked).length, hits: [...c.sitemapUrls].flatMap((u) => (whyNot(c.site, u) ? [{ url: u, note: whyNot(c.site, u)! }] : [])) }),
   "sitemaps/urls-in-multiple-sitemaps": (c) => {
     const n = new Map<string, number>();
@@ -636,7 +640,11 @@ export const CHECKS: Record<string, Check> = {
   },
 
   /* Mobile */
-  "mobile/viewport-not-set": on("pages", (a) => !/width\s*=/.test(a.page.viewport ?? "")),
+  "mobile/viewport-not-set": (c) => {
+    const { hits, of } = on("pages", (a) => !/(^|[,;\s])width\s*=/.test(a.page.viewport ?? "") && (a.page.viewport === null ? "no viewport tag" : `content="${a.page.viewport}"`))(c);
+    // Phones take initial-scale=1 as "as wide as the screen", so such pages do show correctly.
+    return { hits, of, minor: hits.every((h) => /initial-scale\s*=\s*1(\.0+)?\b/.test(h.note ?? "")) };
+  },
   "mobile/contains-unsupported-plugins": on("pages", (a) => a.page.plugins[0]),
   "mobile/mobile-alternate-link": on("pages", (a) => a.page.mobileAlternate),
 
@@ -660,9 +668,12 @@ export const CHECKS: Record<string, Check> = {
   "social/open-graph-missing": on("indexable", (a) => !a.page.openGraph),
 };
 /* Accessibility rules that show in the HTML */
-for (const issue of ISSUES) if (issue.by === "axe" && HTML_RULES.includes(issue.rule!)) CHECKS[issue.id] = on("pages", (a) => a.page.a11y.get(issue.rule!));
+for (const issue of ISSUES) if (issue.by === "axe" && HTML_RULES.includes(issue.rule!)) CHECKS[issue.id] = on("pages", (a) => several(a.page.a11y.get(issue.rule!) ?? [], "place", (w) => w));
 
+/** How many pages, and how many elements on each, are kept as evidence. The counts are always complete. */
 const KEPT_HITS = 100;
+const KEPT_ITEMS = 10;
+const HITS_WITH_ITEMS = 25;
 
 /** Groups that only apply to sites using the feature. */
 const USED: Array<{ group: string; what: string; test: (c: Ctx) => boolean }> = [
@@ -705,8 +716,9 @@ export function runChecks(site: Site): { findings: Finding[]; passed: string[]; 
     else if (unused) skip(`The site doesn't use ${unused.what}`, issue.id);
     else if (issue.by === "full-crawl" && (!site.complete || (issue.id === "sitemaps/orphan-urls" && !site.sitemaps.length))) skip(site.complete ? "The site has no sitemap" : "Only certain when every page was read", issue.id);
     else {
-      const { hits, of } = check(c);
-      if (hits.length) findings.push({ id: issue.id, count: hits.length, of: Math.max(of, hits.length), hits: hits.slice(0, KEPT_HITS) });
+      const { hits, of, minor } = check(c);
+      const kept = hits.slice(0, KEPT_HITS).map(({ items, ...h }, i) => (items?.length && i < HITS_WITH_ITEMS ? { ...h, items: items.slice(0, KEPT_ITEMS) } : h));
+      if (hits.length) findings.push({ id: issue.id, count: hits.length, of: Math.max(of, hits.length), hits: kept, ...(minor ? { minor } : {}) });
       else passed.push(issue.id);
     }
   }

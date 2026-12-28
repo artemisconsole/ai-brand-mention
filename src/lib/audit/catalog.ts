@@ -80,6 +80,7 @@ export type Urgency = "P1" | "P2" | "P3";
  * wrong (a warning may be on purpose) and how much of the site has it.
  */
 export function urgencyOf(f: Finding): Urgency {
+  if (f.minor) return "P3";
   const { priority, type, group } = issueOf(f.id);
   const share = f.count / Math.max(1, f.of);
   // The library rates it low, but it is how AI assistants learn what a business is.

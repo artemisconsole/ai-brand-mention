@@ -88,6 +88,10 @@ reads up to 150 pages the way a search engine does and checks them against 328 i
 lists every issue with its addresses, and **Download CSV** uses Screaming Frog's columns.
 
 - `src/lib/audit/issues.json` is the catalogue. Names, types and priorities follow the library; the explanations are ours.
+  `guide.json` has the long version of each: why it matters, when it counts, an example, the steps to fix it and further
+  reading. The browser loads it only when an audit is shown.
+- When the project's website is one part of a larger site, such as one hotel of a chain, only the pages belonging to it are
+  read: those under its path, and those elsewhere with its name in the address.
 - `crawl.ts` reads the site, `page.ts` one page, `checks.ts` has one check per issue, `catalog.ts` the score and what comes
   first. All of it is plain code, so the same site gives the same result.
 - In a proposal, related issues become one job (`summary.ts`). With a Claude key, Claude words the jobs; a sentence with a

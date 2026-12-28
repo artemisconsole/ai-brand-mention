@@ -7,6 +7,7 @@ import { Panel } from "@/components/tracking/ui";
 import { api } from "@/components/report-builder/api";
 import { byUrgency, ISSUES, issueOf, libraryLink, urgencyOf, type Urgency } from "@/lib/audit/catalog";
 import { issuesCsv } from "@/lib/audit/csv";
+import type { Guide } from "@/lib/audit/guide";
 import { howMany, statusLabel } from "@/lib/audit/summary";
 import type { Finding, SiteAudit } from "@/lib/audit/types";
 import type { AuditRun } from "@/lib/pitch/techAudit";
@@ -21,6 +22,8 @@ const URGENCY: Record<Urgency, { label: string; colour: string }> = {
   P3: { label: "Later", colour: "var(--text-muted)" },
 };
 const SHOWN = 15;
+
+const loadGuide = () => import("@/lib/audit/guide").then((m) => m.guideOf);
 
 function download(name: string, text: string) {
   // The mark at the start makes Excel read the file as UTF-8.
@@ -77,7 +80,7 @@ export function SiteAuditPanel({ projectId, website }: { projectId: string; webs
       actions={
         <>
           {audit ? (
-            <button type="button" onClick={() => download(`${new URL(audit.url).host}-audit-${audit.finishedAt.slice(0, 10)}.csv`, issuesCsv(audit))} className={button} style={border}>
+            <button type="button" onClick={() => void loadGuide().then((guideOf) => download(`${new URL(audit.url).host}-audit-${audit.finishedAt.slice(0, 10)}.csv`, issuesCsv(audit, guideOf)))} className={button} style={border}>
               Download CSV
             </button>
           ) : null}
@@ -112,6 +115,10 @@ function Results({ audit }: { audit: SiteAudit }) {
   const [urgency, setUrgency] = useState<Urgency | null>(null);
   const [group, setGroup] = useState("");
   const [all, setAll] = useState(false);
+  const [guide, setGuide] = useState<{ of: (id: string) => Guide } | null>(null);
+  useEffect(() => {
+    void loadGuide().then((of) => setGuide({ of }));
+  }, []);
   const findings = [...audit.findings].sort(byUrgency);
   const count = (u: Urgency) => findings.filter((f) => urgencyOf(f) === u).length;
   const groups = [...new Set(findings.map((f) => issueOf(f.id).group))].sort();
@@ -127,9 +134,12 @@ function Results({ audit }: { audit: SiteAudit }) {
           </span>
         </p>
         <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed" style={muted}>
-          {audit.pages.toLocaleString("en-US")} {audit.pages === 1 ? "page" : "pages"} of {new URL(audit.url).host}
-          {audit.section ?? ""} read on {new Date(audit.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{" "}
-          {audit.complete ? "That is every page linked on the site." : "The site has more pages than one audit reads, so counts are for the pages read."}
+          {audit.pages.toLocaleString("en-US")} {audit.pages === 1 ? "page" : "pages"} of {new URL(audit.url).host} read on {new Date(audit.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{" "}
+          {audit.section
+            ? `Only pages belonging to ${audit.section} are read, so the rest of the site isn't counted as this client's.`
+            : audit.complete
+              ? "That is every page linked on the site."
+              : "The site has more pages than one audit reads, so counts are for the pages read."}
           {v?.performance != null ? ` Start page on a phone: speed ${v.performance} of 100${v.lcp != null ? `, main content after ${v.lcp} s` : ""}${v.cls != null ? `, layout shift ${v.cls}` : ""}.` : ""}
         </p>
       </div>
@@ -155,7 +165,7 @@ function Results({ audit }: { audit: SiteAudit }) {
       {matching.length ? (
         <ul className="flex flex-col">
           {(all ? matching : matching.slice(0, SHOWN)).map((f) => (
-            <Row key={f.id} finding={f} />
+            <Row key={f.id} finding={f} guide={guide?.of(f.id)} />
           ))}
         </ul>
       ) : (
@@ -191,10 +201,11 @@ const Filter = ({ on, onClick, children }: { on: boolean; onClick: () => void; c
   </button>
 );
 
-function Row({ finding }: { finding: Finding }) {
+function Row({ finding, guide }: { finding: Finding; guide?: Guide }) {
   const issue = issueOf(finding.id);
   const { label, colour } = URGENCY[urgencyOf(finding)];
-  const link = libraryLink(finding.id);
+  const library = libraryLink(finding.id);
+  const links: Array<[string, string]> = [...(guide?.links ?? []), ...(library ? [["This issue at Screaming Frog", library] as [string, string]] : [])];
   return (
     <li className="border-t first:border-t-0" style={border}>
       <details>
@@ -208,29 +219,93 @@ function Row({ finding }: { finding: Finding }) {
             {howMany(finding)}
           </span>
         </summary>
-        <div className="flex flex-col gap-2 pb-4 pl-5 text-xs leading-relaxed">
-          <p>{issue.what}</p>
-          <p>
-            <b>How to fix:</b> {issue.fix}
-          </p>
-          <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-            {finding.hits.map((h, i) => (
-              <li key={`${h.url}-${i}`} className="min-w-0">
-                <a href={h.url} target="_blank" rel="noreferrer" className="break-all hover:underline" style={{ color: "var(--series-1)" }}>
-                  {h.url}
-                </a>
-                {h.note ? <span className="break-words" style={muted}> {h.note}</span> : null}
+        <div className="grid gap-x-8 gap-y-5 pb-6 pl-5 text-[13px] leading-relaxed md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <p>{issue.what}</p>
+            {guide ? (
+              <>
+                <Part title="Why it matters">{guide.why}</Part>
+                <Part title="When it counts as an issue">{guide.when}</Part>
+                <div>
+                  <h5 className="font-semibold">Example</h5>
+                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border p-2.5 font-mono text-xs" style={{ ...border, background: "var(--page-plane)" }}>
+                    {guide.example}
+                  </pre>
+                </div>
+              </>
+            ) : null}
+            <div>
+              <h5 className="font-semibold">How to fix it</h5>
+              {guide ? (
+                <ol className="mt-1 flex list-decimal flex-col gap-1 pl-4">
+                  {guide.steps.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p>{issue.fix}</p>
+              )}
+            </div>
+            <p className="text-xs" style={muted}>
+              {library ? `${issue.type[0].toUpperCase()}${issue.type.slice(1)}, ${issue.priority} priority in the Screaming Frog library.` : "Our own check."} Read more:{" "}
+              {links.map(([title, url], i) => (
+                <span key={url}>
+                  {i ? " · " : ""}
+                  <a href={url} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "var(--series-1)" }}>
+                    {title}
+                  </a>
+                </span>
+              ))}
+            </p>
+          </div>
+          <div className="min-w-0">
+            <h5 className="font-semibold">Where</h5>
+            <ul className="mt-1 flex max-h-[30rem] flex-col gap-2 overflow-y-auto text-xs">
+              {finding.hits.map((h, i) => (
+                <Place key={`${h.url}-${i}`} hit={h} open={i < 3} />
+              ))}
+            </ul>
+            {finding.count > finding.hits.length ? (
+              <p className="mt-2 text-xs" style={muted}>
+                …and {(finding.count - finding.hits.length).toLocaleString("en-US")} more.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div>
+    <h5 className="font-semibold">{title}</h5>
+    <p className="mt-0.5">{children}</p>
+  </div>
+);
+
+function Place({ hit, open }: { hit: Finding["hits"][number]; open: boolean }) {
+  return (
+    <li className="min-w-0">
+      <a href={hit.url} target="_blank" rel="noreferrer" className="break-all hover:underline" style={{ color: "var(--series-1)" }}>
+        {hit.url}
+      </a>
+      {hit.items ? (
+        <details open={open} style={muted}>
+          <summary className="cursor-pointer">{hit.note}</summary>
+          <ul className="mt-0.5 flex flex-col gap-0.5 border-l pl-2" style={border}>
+            {hit.items.map((x) => (
+              <li key={x} className="break-words">
+                {x}
               </li>
             ))}
           </ul>
-          {finding.count > finding.hits.length ? <p style={muted}>…and {(finding.count - finding.hits.length).toLocaleString("en-US")} more.</p> : null}
-          {link ? (
-            <a href={link} target="_blank" rel="noreferrer" className="self-start hover:underline" style={muted}>
-              About this issue at Screaming Frog ↗
-            </a>
-          ) : null}
-        </div>
-      </details>
+        </details>
+      ) : hit.note ? (
+        <span className="block break-words" style={muted}>
+          {hit.note}
+        </span>
+      ) : null}
     </li>
   );
 }
