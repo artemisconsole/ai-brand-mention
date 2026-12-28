@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "@/components/report-builder/api";
 import type { PitchInput } from "@/lib/pitch/adapter";
 import type { SemrushFill } from "@/lib/pitch/semrush/types";
@@ -30,6 +31,9 @@ function openTab(url: string): Window | null {
   return tab;
 }
 
+/** Room the menu needs below its button; with less it opens upwards. */
+const MENU_HEIGHT = 190;
+
 const POPUP_HELP = "Your browser blocked the new tab. Allow pop-ups for this site and try again.";
 
 /**
@@ -37,13 +41,42 @@ const POPUP_HELP = "Your browser blocked the new tab. Allow pop-ups for this sit
  * A report opens in its own tab, with the run handed over through localStorage (same origin, shared across tabs).
  */
 export function ReportLauncher({ input, projectId }: { input: PitchInput; projectId?: string }) {
-  const [menu, setMenu] = useState(false);
+  /** Where the open menu sits in the window, or null while it is closed. */
+  const [menu, setMenu] = useState<React.CSSProperties | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The menu doesn't move with the page, so it closes when the page does.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      close();
+      menuButton.current?.focus();
+    };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
+  function toggleMenu() {
+    const at = menuButton.current?.getBoundingClientRect();
+    if (menu || !at) return setMenu(null);
+    const right = Math.max(8, document.documentElement.clientWidth - at.right);
+    const up = window.innerHeight - at.bottom < MENU_HEIGHT && at.top > MENU_HEIGHT;
+    setMenu(up ? { right, bottom: window.innerHeight - at.top + 4 } : { right, top: at.bottom + 4 });
+  }
+
   /** Opens a tab at once, while the click still allows it, and sends it on when its address is known. */
   async function open(address: () => Promise<string>) {
-    setMenu(false);
+    setMenu(null);
     setError(null);
     const tab = openTab("about:blank");
     if (!tab) return setError(POPUP_HELP);
@@ -83,28 +116,30 @@ export function ReportLauncher({ input, projectId }: { input: PitchInput; projec
       <button type="button" disabled={busy} onClick={() => void view("v2")} className={button} style={{ borderColor: "var(--border-hairline)", color: "var(--text-primary)" }}>
         Full proposal
       </button>
-      <span className="relative">
-        <button type="button" onClick={() => setMenu((o) => !o)} disabled={busy} aria-expanded={menu} aria-haspopup="menu" className={button} style={{ borderColor: "var(--series-1)", color: "var(--series-1)" }}>
-          {busy ? "Opening…" : "Edit in Studio ▾"}
-        </button>
-        {menu ? (
-          <>
-            <span className="fixed inset-0 z-10" onClick={() => setMenu(false)} aria-hidden />
-            <span role="menu" className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border p-1 shadow-lg" style={{ background: "var(--surface-1)", borderColor: "var(--border-hairline)" }}>
-              {TEMPLATES.map((c) => (
-                <button key={c.id} type="button" role="menuitem" onClick={() => void edit(c.id)} className="rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--page-plane)]">
-                  <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-                    {c.name}
-                  </span>
-                  <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
-                    {c.hint}
-                  </span>
-                </button>
-              ))}
-            </span>
-          </>
-        ) : null}
-      </span>
+      <button ref={menuButton} type="button" onClick={toggleMenu} disabled={busy} aria-expanded={menu !== null} aria-haspopup="menu" className={button} style={{ borderColor: "var(--series-1)", color: "var(--series-1)" }}>
+        {busy ? "Opening…" : "Edit in Studio ▾"}
+      </button>
+      {/* Drawn on the page itself, because the panels around the button cut off what sticks out of them. */}
+      {menu
+        ? createPortal(
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} aria-hidden />
+              <div role="menu" className="fixed z-50 flex w-56 flex-col rounded-lg border p-1 shadow-lg" style={{ ...menu, background: "var(--surface-1)", borderColor: "var(--border-hairline)" }}>
+                {TEMPLATES.map((c) => (
+                  <button key={c.id} type="button" role="menuitem" onClick={() => void edit(c.id)} className="rounded-md px-2.5 py-1.5 text-left hover:bg-[var(--page-plane)]">
+                    <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                      {c.name}
+                    </span>
+                    <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
+                      {c.hint}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
       {error ? (
         <span role="alert" className="text-xs" style={{ color: "var(--status-critical)" }}>
           {error}

@@ -17,7 +17,8 @@ function domainOf(url: string): string | null {
   }
 }
 
-async function fetchPageText(url: string): Promise<{ title: string; text: string }> {
+/** A page's title and visible text. */
+export async function fetchPageText(url: string): Promise<{ title: string; text: string }> {
   const full = url.startsWith("http") ? url : `https://${url}`;
   const res = await fetch(full, { headers: { "User-Agent": "Mozilla/5.0 (compatible; PitchBot/1.0)" }, signal: AbortSignal.timeout(15000) });
   const html = await res.text();

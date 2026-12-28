@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/report-builder/api";
 import { decodeFile, readTable, TableError } from "@/lib/pitch/semrush/parse";
 import { FILE_KIND_LABEL, type ClientInfo, type DataFileMeta, type SemrushFill } from "@/lib/pitch/semrush/types";
+import { SemrushGuide } from "./SemrushGuide";
 
 interface Stored {
   files: DataFileMeta[];
@@ -27,11 +28,14 @@ const claudeKey = () => {
 export function SemrushData({
   owner,
   client,
+  guide,
   inReport,
   onFill,
 }: {
   owner: string;
   client: ClientInfo;
+  /** In a project: shows what to export from Semrush for this website. */
+  guide?: { website: string; locations: string[] };
   /** In the Studio: when the data in this report was made, or null when it has none. Left out in a project. */
   inReport?: string | null;
   /** Called with the latest data after Claude has filled it, or when the user takes it over into the report. */
@@ -114,6 +118,7 @@ export function SemrushData({
   const changed = made && files.some((f) => f.addedAt > made.updatedAt);
   return (
     <div className="flex flex-col gap-3 text-sm" style={{ color: "var(--text-primary)" }}>
+      {guide ? <SemrushGuide owner={owner} website={guide.website} locations={guide.locations} brandName={client.name} files={files} claudeKey={claudeKey} /> : null}
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -139,18 +144,24 @@ export function SemrushData({
             void upload(list);
           }}
         />
-        <ul className="list-disc pl-4 text-xs leading-relaxed" style={muted}>
-          <li>
-            <b>Organic Positions</b> for {client.domain || "the client"}: traffic, forecast
-          </li>
-          <li>
-            <b>Organic Positions</b> per competitor: comparison
-          </li>
-          <li>
-            <b>Keyword Gap</b>: rankings table
-          </li>
-          <li>Any keyword list: topics and search demand</li>
-        </ul>
+        {guide ? (
+          <p className="text-xs" style={muted}>
+            Drop the exported files here, all at once if you like. Each one is recognised by its columns.
+          </p>
+        ) : (
+          <ul className="list-disc pl-4 text-xs leading-relaxed" style={muted}>
+            <li>
+              <b>Organic Positions</b> for {client.domain || "the client"}: traffic, forecast
+            </li>
+            <li>
+              <b>Organic Positions</b> per competitor: comparison
+            </li>
+            <li>
+              <b>Keyword Gap</b>: rankings table
+            </li>
+            <li>Any keyword list: topics and search demand</li>
+          </ul>
+        )}
         <details className="w-full text-xs">
           <summary className="cursor-pointer" style={muted}>
             Paste a table or use a Google Sheet

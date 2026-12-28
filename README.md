@@ -65,6 +65,12 @@ shared Google Sheet):
 | Keyword Gap | rankings table |
 | Any keyword list with volumes | topics and search demand |
 
+The project page says **what to export**: four steps with a link that opens each Semrush report for the right country, and
+a tick once its file is uploaded. **Suggest with Claude** reads the website, the setup and the last run, and fills in the
+country, seed keywords per topic and competitors; the team can edit them. It is code in `semrush/guide.ts` (links, ticks)
+and `semrush/plan.ts` (the suggestions). A Website URL with its own section, such as one hotel of a chain, is looked up as a
+subfolder, so the rest of the site's traffic isn't counted.
+
 **Fill with Claude** sends the keywords (at most the 600 most searched) to Claude, which picks the relevant ones and
 groups them. It answers with ids only; every total is added up from the files in `src/lib/pitch/semrush/compute.ts`. It
 uses the Claude key from Settings, or `ANTHROPIC_API_KEY` on the server.

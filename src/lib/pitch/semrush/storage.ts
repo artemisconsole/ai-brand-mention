@@ -5,6 +5,7 @@
 
 import { randomBytes } from "crypto";
 import { deleteJson, readJson, writeJson } from "@/lib/blobJson";
+import type { SemrushPlan } from "./guide";
 import { MAX_FILE_ROWS, rowCount } from "./parse";
 import type { DataFile, DataFileMeta, FileContent, FileKind, KeywordRow, SemrushFill } from "./types";
 
@@ -15,10 +16,14 @@ const MAX_FILES = 12;
 const indexPath = (owner: string) => `pitch/data/${owner}/_index.json`;
 const filePath = (owner: string, id: string) => `pitch/data/${owner}/${id}.json`;
 const fillPath = (owner: string) => `pitch/data/${owner}/_fill.json`;
+const planPath = (owner: string) => `pitch/data/${owner}/_plan.json`;
 
 export const listFiles = async (owner: string) => (await readJson<DataFileMeta[]>(indexPath(owner))) ?? [];
 export const getFill = (owner: string) => readJson<SemrushFill>(fillPath(owner));
 export const saveFill = (owner: string, fill: SemrushFill) => writeJson(fillPath(owner), fill);
+
+export const getPlan = (owner: string) => readJson<SemrushPlan>(planPath(owner));
+export const savePlan = (owner: string, plan: SemrushPlan) => writeJson(planPath(owner), plan);
 
 export async function loadFiles(owner: string): Promise<DataFile[]> {
   const files = await Promise.all((await listFiles(owner)).map((m) => readJson<DataFile>(filePath(owner, m.id))));
@@ -71,7 +76,7 @@ export async function removeFile(owner: string, id: string): Promise<DataFileMet
 export async function deleteOwnerData(owner: string): Promise<void> {
   if (!isOwner(owner)) return;
   const index = await listFiles(owner);
-  await deleteJson([indexPath(owner), fillPath(owner), ...index.map((m) => filePath(owner, m.id))]);
+  await deleteJson([indexPath(owner), fillPath(owner), planPath(owner), ...index.map((m) => filePath(owner, m.id))]);
 }
 
 /** A file's content as sent by the browser, checked value by value. Null when it isn't one. */

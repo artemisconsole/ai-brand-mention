@@ -490,6 +490,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
             key={p.id}
             owner={`project-${p.id}`}
             client={{ name: p.brandName, domain: p.domain ?? domainOf(p.url) ?? "", industry: p.category, market: p.locations.join(", "), competitors: p.competitors }}
+            guide={p.url || p.domain ? { website: p.url || p.domain || "", locations: p.locations } : undefined}
           />
         </Panel>
 
