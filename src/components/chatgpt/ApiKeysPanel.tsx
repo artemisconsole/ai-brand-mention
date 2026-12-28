@@ -31,6 +31,8 @@ export function ApiKeysPanel({
   anthropicApiKey,
   setAnthropicApiKey,
   serverKey,
+  serverClaudeKey,
+  serverPageSpeedKey,
 }: {
   openaiApiKey: string;
   setOpenaiApiKey: (v: string) => void;
@@ -39,6 +41,8 @@ export function ApiKeysPanel({
   anthropicApiKey: string;
   setAnthropicApiKey: (v: string) => void;
   serverKey: boolean;
+  serverClaudeKey: boolean;
+  serverPageSpeedKey: boolean;
 }) {
   const [openaiCheck, setOpenaiCheck] = useState<KeyStatus>({ state: "idle" });
   const [serpCheck, setSerpCheck] = useState<KeyStatus>({ state: "idle" });
@@ -169,7 +173,7 @@ export function ApiKeysPanel({
             autoComplete="off"
             value={anthropicApiKey}
             onChange={(e) => setAnthropicApiKey(e.target.value)}
-            placeholder={serverKey ? "sk-ant-... (empty: uses the server's key)" : "sk-ant-... (empty: the audit uses its own words)"}
+            placeholder={serverClaudeKey ? "sk-ant-... (empty: uses the server's key)" : "sk-ant-... (empty: the audit uses its own words)"}
             className="rounded border px-3 py-2 text-sm outline-none"
             style={inputStyle}
           />
@@ -192,7 +196,7 @@ export function ApiKeysPanel({
             autoComplete="off"
             value={pageSpeedKey}
             onChange={(e) => savePageSpeedKey(e.target.value)}
-            placeholder="AIza... (empty: speed isn't measured)"
+            placeholder={serverPageSpeedKey ? "AIza... (empty: uses the server's key)" : "AIza... (empty: speed isn't measured)"}
             className="rounded border px-3 py-2 text-sm outline-none"
             style={inputStyle}
           />

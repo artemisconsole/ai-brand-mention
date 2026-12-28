@@ -658,7 +658,7 @@ export function ChatGptTab() {
       ) : null}
       {view === "settings" ? (
         <div className="flex flex-col gap-4">
-          <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} anthropicApiKey={anthropicApiKey} setAnthropicApiKey={setAnthropicApiKey} serverKey={Boolean(settings?.serverKey)} />
+          <ApiKeysPanel openaiApiKey={openaiApiKey} setOpenaiApiKey={setOpenaiApiKey} serpApiKey={serpApiKey} setSerpApiKey={setSerpApiKey} anthropicApiKey={anthropicApiKey} setAnthropicApiKey={setAnthropicApiKey} serverKey={Boolean(settings?.serverKey)} serverClaudeKey={Boolean(settings?.serverClaudeKey)} serverPageSpeedKey={Boolean(settings?.serverPageSpeedKey)} />
           <SettingsView settings={settings} save={save} />
         </div>
       ) : null}

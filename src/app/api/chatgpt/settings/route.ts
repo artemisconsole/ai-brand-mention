@@ -14,6 +14,9 @@ async function view(settings: MentionsSettings) {
     serverDefaultModel: serverDefaultModel(),
     dailyLimitUsd: settings.dailyLimitUsd,
     serverKey,
+    // Whether the server has these too, so the key fields can say what leaving them empty does. Never the keys themselves.
+    serverClaudeKey: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+    serverPageSpeedKey: Boolean(process.env.PAGESPEED_API_KEY?.trim()),
     mock: isMockMode(),
     keys: [...ids].map((id) => ({
       id,

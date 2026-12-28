@@ -17,6 +17,8 @@ export interface MentionsSettingsView {
   serverDefaultModel: string;
   dailyLimitUsd: number;
   serverKey: boolean;
+  serverClaudeKey: boolean;
+  serverPageSpeedKey: boolean;
   mock: boolean;
   keys: KeyRow[];
 }
