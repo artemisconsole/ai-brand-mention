@@ -75,6 +75,9 @@ subfolder, so the rest of the site's traffic isn't counted.
 groups them. It answers with ids only; every total is added up from the files in `src/lib/pitch/semrush/compute.ts`. It
 uses the Claude key from Settings, or `ANTHROPIC_API_KEY` on the server.
 
+A Studio report keeps the website audit it was made with. After a new audit of the project, **Update audit** in the Data
+tab takes it over. Text someone changed stays; where the audit now says something else, the Text tab shows both.
+
 A section without data is left out for the client, and the Studio shows what it needs. With an OpenAI key a run also
 estimates traffic and search demand; the report labels those as AI estimates until Semrush data replaces them. The
 forecast starts from non-brand visits, because the search demand it adds is non-brand too. Its formula is in

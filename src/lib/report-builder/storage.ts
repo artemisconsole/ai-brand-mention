@@ -7,12 +7,13 @@
 
 import { randomBytes } from "crypto";
 import { deleteJson, readJson, writeJson } from "@/lib/blobJson";
+import { getAudit } from "@/lib/pitch/auditStorage";
 import { deleteOwnerData, getFill } from "@/lib/pitch/semrush/storage";
 import { AGENCIES, type Agency } from "@/lib/pitch/shared";
 import { isTemplate, type TemplateId } from "@/lib/pitch/templates";
 import { coerceEdits } from "@/lib/pitch/textEdits";
 import type { ReportDocument, ReportKind } from "./document";
-import { coerceDetails, dataOwner, type ReportSource, type StudioReport } from "./report";
+import { auditOf, coerceDetails, dataOwner, type ReportAudit, type ReportSource, type StudioReport } from "./report";
 
 /** A saved report: the current format, or one made with the first Studio's block editor. */
 export type SavedReport = StudioReport | ReportDocument;
@@ -107,7 +108,13 @@ export interface NewReport {
   source: ReportSource;
 }
 
-/** Store a new report. It starts as a draft, with whatever Semrush data its project already has. */
+/** A project's latest audit. A report keeps its own copy, so auditing again doesn't change what a client is reading. */
+async function latestAudit(projectId: string | null): Promise<ReportAudit | null> {
+  const run = projectId ? await getAudit(projectId) : null;
+  return run && { proposal: run.proposal, finishedAt: run.site.finishedAt };
+}
+
+/** Store a new report. It starts as a draft, with whatever Semrush data and website audit its project already has. */
 export async function createReport(input: NewReport): Promise<StudioReport> {
   const now = new Date().toISOString();
   const projectId = input.projectId && /^[A-Za-z0-9_]{4,60}$/.test(input.projectId) ? input.projectId : null;
@@ -121,6 +128,8 @@ export async function createReport(input: NewReport): Promise<StudioReport> {
     agency: input.agency,
     details: {},
     semrush: projectId ? await getFill(`project-${projectId}`) : null,
+    // An imported file may bring an audit of its own.
+    audit: input.source.type === "file" && auditOf(input.source) ? null : await latestAudit(projectId),
     edits: {},
     published: false,
     createdAt: now,
@@ -132,10 +141,10 @@ export async function createReport(input: NewReport): Promise<StudioReport> {
 }
 
 /**
- * What the editor sends. A field left out keeps its stored value. `semrush` is "latest" or null: added data is read from
- * where it was made, never taken from the browser, so its figures are the calculated ones.
+ * What the editor sends. A field left out keeps its stored value. `semrush` and `audit` are "latest" or null: added data is
+ * read from where it was made, never taken from the browser, so its figures are the calculated ones.
  */
-export type ReportChanges = Partial<Record<"title" | "template" | "agency" | "details" | "edits" | "published" | "semrush", unknown>>;
+export type ReportChanges = Partial<Record<"title" | "template" | "agency" | "details" | "edits" | "published" | "semrush" | "audit", unknown>>;
 
 /** Save changes. Null when the report no longer exists. A report from the block editor can only be renamed or (un)published. */
 export async function updateReport(id: string, c: ReportChanges): Promise<SavedReport | null> {
@@ -155,6 +164,8 @@ export async function updateReport(id: string, c: ReportChanges): Promise<SavedR
     details: c.details === undefined ? r.details : coerceDetails(c.details),
     edits: c.edits === undefined ? r.edits : coerceEdits(c.edits),
     semrush: c.semrush === undefined ? r.semrush : c.semrush === null ? null : await getFill(dataOwner(r)),
+    // A project whose audit is gone has nothing newer to offer, so the report keeps the one it has.
+    audit: c.audit === undefined ? r.audit : c.audit === null ? null : ((await latestAudit(r.projectId)) ?? r.audit),
   });
 }
 

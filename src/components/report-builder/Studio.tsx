@@ -20,8 +20,9 @@ import { defaultTitle, TEMPLATES } from "@/lib/pitch/templates";
 import type { TextEdits } from "@/lib/pitch/textEdits";
 import type { PitchDetail } from "@/lib/pitch/types";
 import type { ReportDocument } from "@/lib/report-builder/document";
-import { dataOwner, pitchOf, type ReportSource, type StudioReport } from "@/lib/report-builder/report";
+import { auditOf, dataOwner, pitchOf, type ReportSource, type StudioReport } from "@/lib/report-builder/report";
 import { api } from "./api";
+import { AuditData } from "./AuditData";
 import { useTextEditing } from "./useTextEditing";
 
 const AGENCY_LABEL: Record<Agency, string> = { hop: "Heads On Pillows", artemis: "Artemis Digital" };
@@ -121,9 +122,9 @@ function Editor({ initial, source }: { initial: StudioReport; source: ReportSour
   const [tab, setTab] = useState<Tab>("text");
   const [found, setFound] = useState<{ long: number[]; present: string[]; stale: Record<string, string> }>({ long: [], present: [], stale: {} });
   const canvas = useRef<HTMLDivElement>(null);
-  const { template, agency, details, semrush, edits } = report;
+  const { template, agency, details, semrush, audit, edits } = report;
 
-  const pitch = useMemo(() => pitchOf({ agency, details, semrush }, source), [agency, details, semrush, source]);
+  const pitch = useMemo(() => pitchOf({ agency, details, semrush, audit }, source), [agency, details, semrush, audit, source]);
   const pages = useMemo(() => (template === "geo" || !pitch ? null : drawProposal(template, agency, pitch, { edits: drawn, editable: true })), [template, agency, pitch, drawn]);
 
   const { saveNow, status } = useAutosave(report);
@@ -249,6 +250,22 @@ function Editor({ initial, source }: { initial: StudioReport; source: ReportSour
             </div>
             <div className="p-4" role="tabpanel">
               {tab === "text" ? <TextTab edits={edits} found={found} onShow={showText} onReset={(keys) => change({ edits: Object.fromEntries(Object.entries(edits).filter(([k]) => !keys.includes(k))) })} onKeep={(key) => change({ edits: { ...edits, [key]: { ...edits[key], was: found.stale[key] } } })} /> : null}
+              {tab === "data" && report.projectId ? (
+                <AuditData
+                  projectId={report.projectId}
+                  taken={audit ?? null}
+                  original={auditOf(source)}
+                  published={report.published}
+                  hidden={template === "geo"}
+                  outdated={Object.keys(found.stale).filter((k) => k.startsWith("audit.")).length}
+                  onUse={async (which) => {
+                    const saved = await saveNow({ audit: which });
+                    if (saved) change({ audit: saved.audit });
+                    return saved !== null;
+                  }}
+                  onCheckText={() => setTab("text")}
+                />
+              ) : null}
               {/* Kept mounted, so an upload or a running fill isn't lost by looking at another tab. */}
               <div hidden={tab !== "data"}>
                 <DataTab report={report} client={client} onFill={async () => { const saved = await saveNow({ semrush: "latest" }); if (saved) change({ semrush: saved.semrush }); }} onRemove={async () => { if (await saveNow({ semrush: null })) change({ semrush: null }); }} />

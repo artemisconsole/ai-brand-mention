@@ -6,7 +6,8 @@ import { runTechAudit } from "@/lib/pitch/techAudit";
 
 /**
  * Website audits.
- *  GET ?project=<id> → { audit } the project's latest, or null
+ *  GET ?project=<id> → { audit } the project's latest, or null; with &part=proposal only what a report shows of it, as
+ *    { proposal, finishedAt }
  *  POST { url, projectId?, anthropicKey?, pageSpeedKey? } → one JSON object per line: { pages, found } while it reads the
  *    site, then { audit } or { error }. With a project, the audit is kept there.
  */
@@ -14,7 +15,9 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
-  return Response.json({ audit: await getAudit(req.nextUrl.searchParams.get("project") ?? "") });
+  const query = req.nextUrl.searchParams;
+  const audit = await getAudit(query.get("project") ?? "");
+  return Response.json({ audit: audit && query.get("part") === "proposal" ? { proposal: audit.proposal, finishedAt: audit.site.finishedAt } : audit });
 }
 
 export async function POST(req: NextRequest) {

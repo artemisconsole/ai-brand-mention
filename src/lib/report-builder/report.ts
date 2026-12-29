@@ -9,7 +9,13 @@ import type { SemrushFill } from "@/lib/pitch/semrush/types";
 import type { Agency } from "@/lib/pitch/shared";
 import type { TemplateId } from "@/lib/pitch/templates";
 import type { TextEdits } from "@/lib/pitch/textEdits";
-import type { PitchDetail } from "@/lib/pitch/types";
+import type { PitchDetail, TechAudit } from "@/lib/pitch/types";
+
+/** A project's website audit as a report shows it. */
+export interface ReportAudit {
+  proposal: TechAudit;
+  finishedAt: string;
+}
 
 export interface StudioReport {
   format: "template";
@@ -23,6 +29,8 @@ export interface StudioReport {
   agency: Agency;
   details: ReportDetails;
   semrush: SemrushFill | null;
+  /** The project's audit when it was last taken over. Without one, the report shows the audit saved with its run. */
+  audit?: ReportAudit | null;
   edits: TextEdits;
   published: boolean;
   createdAt: string;
@@ -35,9 +43,13 @@ export type ReportSource = { type: "run"; input: PitchInput } | { type: "file"; 
 /** The owner of a report's uploaded data: its project, so sister reports share it, or itself. */
 export const dataOwner = (r: Pick<StudioReport, "id" | "projectId">) => (r.projectId ? `project-${r.projectId}` : `report-${r.id}`);
 
+/** The audit a report was made with. */
+export const auditOf = (source: ReportSource) => (source.type === "run" ? source.input.techAudit : source.pitch.techAudit) ?? null;
+
 /** Everything a template needs, with the report's details and added data applied. Null for a run without answers. */
-export function pitchOf(r: Pick<StudioReport, "agency" | "details" | "semrush">, source: ReportSource): PitchDetail | null {
-  if (source.type === "run") return buildPitchDetail({ ...source.input, semrush: r.semrush }, r.agency, r.details);
+export function pitchOf(r: Pick<StudioReport, "agency" | "details" | "semrush" | "audit">, source: ReportSource): PitchDetail | null {
+  const techAudit = r.audit?.proposal ?? auditOf(source);
+  if (source.type === "run") return buildPitchDetail({ ...source.input, semrush: r.semrush, techAudit }, r.agency, r.details);
   const d = r.details;
   const base = source.pitch;
   const name = d.clientName?.trim() || base.brandName;
@@ -45,6 +57,7 @@ export function pitchOf(r: Pick<StudioReport, "agency" | "details" | "semrush">,
   return withSemrush(
     {
       ...base,
+      techAudit,
       agency: r.agency,
       brandName: name,
       domain: d.domain?.trim() || base.domain,

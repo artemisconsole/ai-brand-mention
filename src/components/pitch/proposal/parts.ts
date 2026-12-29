@@ -202,7 +202,7 @@ const NEED_TEXT: Record<Need, [string, string]> = {
   traffic: ["Organic traffic", "Add a Semrush Organic Positions CSV for this site. Add the same file for each competitor to compare them."],
   topics: ["Topics and search demand", "Add any Semrush keyword CSV. Claude picks the relevant keywords and groups them into topics."],
   forecast: ["Traffic forecast", "Calculated once there is organic traffic, and more search demand than the site already wins."],
-  audit: ["Technical audit", "Run the project again with a website URL and a Claude API key."],
+  audit: ["Technical audit", "Run the website audit on the project's page, then add it here."],
 };
 export function needsData(c: Card, need: Need): string {
   if (!c.editable) return "";
