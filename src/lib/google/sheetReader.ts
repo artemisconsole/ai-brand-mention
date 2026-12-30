@@ -220,14 +220,14 @@ function excelCell(cell: ExcelJS.Cell): Cell {
 }
 
 /** All tabs of a workbook from its .xlsx export (works for "Anyone with the link" sheets, links included). */
-export async function workbookFromXlsx(data: ArrayBuffer): Promise<{ title: string; tabs: TabMatrix[] }> {
+export async function workbookFromXlsx(data: ArrayBuffer, rowLimit = 1500): Promise<{ title: string; tabs: TabMatrix[] }> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(data);
   const tabs: TabMatrix[] = [];
   wb.eachSheet((ws, id) => {
     if (ws.state === "hidden" || ws.state === "veryHidden") return;
     const matrix: Cell[][] = [];
-    const maxRows = Math.min(ws.rowCount, 1500);
+    const maxRows = Math.min(ws.rowCount, rowLimit);
     const maxCols = Math.min(ws.columnCount, 60);
     for (let r = 1; r <= maxRows; r++) {
       const row = ws.getRow(r);

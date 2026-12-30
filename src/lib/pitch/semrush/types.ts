@@ -22,13 +22,25 @@ export const FILE_KIND_LABEL: Record<FileKind, string> = {
 /** keyword, searches a month, intent, visits a month, then a position per site in `sites` order. */
 export type KeywordRow = [keyword: string, volume: number | null, intent: string, traffic: number | null, ranks: Array<number | null>];
 
+/** One website's organic visits a month. The rest is there when the table has it. */
+export interface DomainTotals {
+  domain: string;
+  traffic: number;
+  /** Visits from searches that don't name the brand. */
+  nonBrand?: number;
+  keywords?: number;
+  top10?: number;
+}
+
 export interface FileContent {
   kind: FileKind;
   /** The tool it was exported from, when the columns give it away. */
   tool: string | null;
   sites: string[];
   keywords: KeywordRow[];
-  competitors: Array<{ domain: string; traffic: number }>;
+  competitors: DomainTotals[];
+  /** Where the figures come from, when the table says so in a "Source" column. */
+  source?: string;
   /** Only for "unknown". */
   raw?: { columns: string[]; rows: string[][] };
 }
@@ -41,6 +53,17 @@ export interface DataFileMeta {
   sites: string[];
   rowCount: number;
   addedAt: string;
+  /** Read from the linked Google Sheet; the next sync replaces it. */
+  synced?: true;
+}
+
+/** The Google Sheet a project or report is kept in step with. */
+export interface LinkedSheet {
+  url: string;
+  title: string;
+  syncedAt: string;
+  /** Data tabs the report has no use for. */
+  unused: string[];
 }
 export type DataFile = DataFileMeta & { content: FileContent };
 

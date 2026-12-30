@@ -18,6 +18,8 @@ export interface Candidate {
   volume: number;
   /** The client's best position, when a file gives it. */
   position: number | null;
+  /** Whether the files say where competitors stand for it. Without that, a gap in the table would read as "not ranking". */
+  compared: boolean;
 }
 
 export type SortPriority = "core" | "high_value" | "growth" | "expand";
@@ -59,10 +61,13 @@ export function candidates(files: DataFile[], client: ClientInfo): { list: Candi
   for (const f of files) for (const [keyword, v] of f.content.keywords) if (v) volume.set(keyword, Math.max(volume.get(keyword) ?? 0, v));
   const ranks = rankings(files);
   const mine = ranks.get(clientSite(ranks.keys(), client) ?? "");
+  // A competitor's own export lists everything it ranks for, so a keyword missing from it is an answer too.
+  const rivalExport = files.some((f) => f.kind === "positions" && !sameSite(f.content.sites[0] ?? "", cleanDomain(client.domain)));
+  const sideBySide = new Set(files.filter((f) => f.kind === "gap").flatMap((f) => f.content.keywords.map((k) => k[0])));
   const list = [...volume]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, MAX_CANDIDATES)
-    .map(([keyword, v], i) => ({ id: i + 1, keyword, volume: v, position: mine?.get(keyword) ?? null }));
+    .map(([keyword, v], i) => ({ id: i + 1, keyword, volume: v, position: mine?.get(keyword) ?? null, compared: rivalExport || sideBySide.has(keyword) }));
   return { list, total: volume.size };
 }
 
@@ -104,7 +109,11 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
   const clientBranded = isBranded(domain);
   const byId = new Map(pool.list.map((k) => [k.id, k]));
   const on = new Date(now).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const cite = (used: DataFile[]) => `${[...new Set(used.map((f) => [f.tool, f.kind === "unknown" ? f.name : FILE_KIND_LABEL[f.kind]].filter(Boolean).join(" ")))].join(", ")} (files added ${on})`;
+  const cite = (used: DataFile[]) => {
+    const unstated = used.filter((f) => !f.content.source);
+    return [...new Set([...used.flatMap((f) => f.content.source ?? []), ...(unstated.length ? [citeFiles(unstated)] : [])])].join("; ");
+  };
+  const citeFiles = (used: DataFile[]) => `${[...new Set(used.map((f) => [f.tool, f.kind === "unknown" ? f.name : FILE_KIND_LABEL[f.kind]].filter(Boolean).join(" ")))].join(", ")} (files added ${on})`;
 
   /* Topics: each keyword counts once, and never the client's own name */
   const used = new Set<number>();
@@ -141,7 +150,7 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
 
   /* Organic traffic: one Organic Positions file per site */
   const positions = files.filter((f) => f.kind === "positions" && f.content.keywords.some((k) => k[3] !== null));
-  const traffic = new Map<string, { branded: number; other: number; ranked: number; top10: number }>();
+  const traffic = new Map<string, { branded: number; other: number; ranked: number | null; top10: number | null }>();
   for (const f of positions) {
     const site = f.content.sites[0];
     if (traffic.has(site)) notes.push(`There are two traffic files for ${site}. Only “${positions.find((p) => p.content.sites[0] === site)!.name}” is used; delete the other to be sure.`);
@@ -157,11 +166,19 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
     }
     traffic.set(site, { branded: Math.round(own), other: Math.round(other), ranked: best.size, top10: [...best.values()].filter((r) => r <= 10).length });
   }
+  /* A table with whole-site totals beats adding up an export, which only holds the rows that were exported */
+  const totals = files.filter((f) => f.kind === "competitors").flatMap((f) => f.content.competitors);
+  for (const t of totals) {
+    if (t.nonBrand === undefined) continue;
+    const site = [...traffic.keys()].find((s) => sameSite(s, t.domain)) ?? t.domain;
+    const summed = traffic.get(site);
+    if (summed) notes.push(`${site} has both an Organic Positions file and a total. The total is used.`);
+    traffic.set(site, { branded: t.traffic - t.nonBrand, other: t.nonBrand, ranked: t.keywords ?? summed?.ranked ?? null, top10: t.top10 ?? summed?.top10 ?? null });
+  }
   const mine = traffic.get(clientSite(traffic.keys(), client) ?? "") ?? null;
   const rivals: MarketBenchmarkRow[] = [...traffic]
     .filter(([site]) => !sameSite(site, domain))
     .map(([site, t]) => ({ name: nameOf(site), domain: site, isClient: false, brandedTraffic: t.branded, nonBrandedTraffic: t.other }));
-  const totals = files.filter((f) => f.kind === "competitors").flatMap((f) => f.content.competitors);
   const totalsOnly = totals
     .filter((t) => !sameSite(t.domain, domain) && !rivals.some((r) => sameSite(r.domain ?? "", t.domain)))
     .slice(0, Math.max(0, 5 - rivals.length))
@@ -207,10 +224,11 @@ export function buildFill(files: DataFile[], client: ClientInfo, sorting: Sortin
   const ranks = rankings(files);
   const me = clientSite(ranks.keys(), client);
   const others = [...ranks.keys()].filter((s) => !sameSite(s, domain));
-  const chosen = sorting.matrix
+  const picked = [...sorting.matrix, ...pool.list.filter((k) => k.compared && used.has(k.id)).map((k) => ({ keywordId: k.id, intent: null }))];
+  const chosen = picked
     .flatMap(({ keywordId, intent }) => {
       const k = byId.get(keywordId);
-      return k && !clientBranded(k.keyword) ? [{ ...k, intent: intent ?? classifyIntent(k.keyword) }] : [];
+      return k?.compared && !clientBranded(k.keyword) ? [{ ...k, intent: intent ?? classifyIntent(k.keyword) }] : [];
     })
     .filter((k, i, all) => all.findIndex((x) => x.id === k.id) === i)
     .slice(0, MAX_MATRIX_ROWS)

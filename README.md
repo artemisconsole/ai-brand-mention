@@ -65,6 +65,12 @@ shared Google Sheet):
 | Keyword Gap | rankings table |
 | Any keyword list with volumes | topics and search demand |
 
+**Sync from Google Sheet** does it without files: paste the pitch Sheet's link once, and the app reads its tabs named
+"Data - Traffic" (one row per website, the client's with its non-brand visits), "Data - Rankings" (a column per website) and
+"Data - Keywords". **Sync again** picks up changes; only edited tabs count as new, and uploaded files stay. A private Sheet
+needs the Google sign-in, a link-shared one doesn't. The `seo-pitching` skill builds such a Sheet from live search data, with
+a "Source" column that the report cites. The code is in `semrush/sync.ts`.
+
 The project page says **what to export**: four steps with a link that opens each Semrush report for the right country, and
 a tick once its file is uploaded. **Suggest with Claude** reads the website, the setup and the last run, and fills in the
 country, seed keywords per topic and competitors; the team can edit them. It is code in `semrush/guide.ts` (links, ticks)

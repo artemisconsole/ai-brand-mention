@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import { fetchSheetCsv, SheetFetchError } from "@/lib/pitch/semrush/sheet";
 import { readTable, TableError } from "@/lib/pitch/semrush/parse";
-import { addFile, coerceContent, getFill, isOwner, listFiles, removeFile, TooManyFiles } from "@/lib/pitch/semrush/storage";
+import { addFile, coerceContent, getFill, getSheet, isOwner, listFiles, removeFile, TooManyFiles } from "@/lib/pitch/semrush/storage";
 
 /**
  * Keyword and traffic files of a project ("project-<id>") or of a report without one ("report-<id>").
- *  GET                 → { files, fill }
+ *  GET                 → { files, fill, sheet }
  *  POST { name, content } a table the browser has read, or { url, domain } a Google Sheet → { files }
  *  DELETE ?file=<id>   → { files }
  */
@@ -18,8 +18,8 @@ const bad = (error: string, status = 400) => Response.json({ error }, { status }
 export async function GET(_req: NextRequest, { params }: Ctx) {
   const { owner } = await params;
   if (!isOwner(owner)) return bad("Unknown project or report.", 404);
-  const [files, fill] = await Promise.all([listFiles(owner), getFill(owner)]);
-  return Response.json({ files, fill });
+  const [files, fill, sheet] = await Promise.all([listFiles(owner), getFill(owner), getSheet(owner)]);
+  return Response.json({ files, fill, sheet });
 }
 
 export async function POST(req: NextRequest, { params }: Ctx) {

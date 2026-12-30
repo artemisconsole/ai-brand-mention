@@ -133,7 +133,7 @@ topics: 3 to 5 groups of keywords the client could realistically win new custome
 - priority: core = what the client mainly sells; high_value = bigger bookings or orders; growth = people still comparing; expand = early research.
 - fit: how close these searchers are to buying, at most 5 words.
 
-matrix: the ${MAX_MATRIX_ROWS} keywords (fewer if there are not enough) that show best where the client stands against competitors: relevant, close to a purchase, varied, preferring ones with a high search volume. Only keywords that don't name a brand. intent: Transactional = ready to buy or book; Package = tours, packages, bundles; Local = tied to a place nearby; Commercial = still comparing.
+matrix: the ${MAX_MATRIX_ROWS} keywords (fewer if there are not enough) that show best where the client stands against competitors: relevant, close to a purchase, varied, preferring ones with a high search volume. Only keywords that don't name a brand, and only ones marked “compared” (competitor positions are known). intent: Transactional = ready to buy or book; Package = tours, packages, bundles; Local = tied to a place nearby; Commercial = still comparing.
 
 Write names in the language of the keywords.`;
 
@@ -150,7 +150,7 @@ function readSorting(v: Record<string, unknown>): Sorting {
   };
 }
 
-const line = (k: Candidate) => `${k.id}\t${k.keyword}\t${k.volume}${k.position ? `\t#${k.position}` : ""}`;
+const line = (k: Candidate) => `${k.id}\t${k.keyword}\t${k.volume}${k.position ? `\t#${k.position}` : ""}${k.compared ? "\tcompared" : ""}`;
 
 /** Files → report sections. Returns the files too, because unrecognised ones may have become readable. */
 export async function fillFromFiles(input: DataFile[], client: ClientInfo, focus: string, key: string | undefined, now: string): Promise<{ fill: SemrushFill; files: DataFile[] }> {
@@ -169,7 +169,7 @@ export async function fillFromFiles(input: DataFile[], client: ClientInfo, focus
       [
         `CLIENT\n${JSON.stringify({ ...client, websites: sites })}`,
         focus ? `WHAT THE PROPOSAL SHOULD FOCUS ON\n${focus}` : "",
-        `KEYWORDS (id, keyword, searches a month, client's position)\n${pool.list.map(line).join("\n") || "none"}`,
+        `KEYWORDS (id, keyword, searches a month, client's position, compared)\n${pool.list.map(line).join("\n") || "none"}`,
       ]
         .filter(Boolean)
         .join("\n\n"),

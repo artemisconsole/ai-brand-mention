@@ -5,12 +5,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/report-builder/api";
 import { decodeFile, readTable, TableError } from "@/lib/pitch/semrush/parse";
-import { FILE_KIND_LABEL, type ClientInfo, type DataFileMeta, type SemrushFill } from "@/lib/pitch/semrush/types";
+import { FILE_KIND_LABEL, type ClientInfo, type DataFileMeta, type LinkedSheet, type SemrushFill } from "@/lib/pitch/semrush/types";
 import { SemrushGuide } from "./SemrushGuide";
+import { SheetSync } from "./SheetSync";
 
 interface Stored {
   files: DataFileMeta[];
   fill: SemrushFill | null;
+  sheet: LinkedSheet | null;
 }
 
 const muted: React.CSSProperties = { color: "var(--text-secondary)" };
@@ -42,7 +44,7 @@ export function SemrushData({
   onFill?: (fill: SemrushFill) => void;
 }) {
   const [stored, setStored] = useState<Stored | null>(null);
-  const [busy, setBusy] = useState<"upload" | "fill" | null>(null);
+  const [busy, setBusy] = useState<"upload" | "sync" | "fill" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [pasted, setPasted] = useState("");
@@ -56,7 +58,7 @@ export function SemrushData({
       (s) => live && setStored(s),
       (e: Error) => {
         if (!live) return;
-        setStored({ files: [], fill: null });
+        setStored({ files: [], fill: null, sheet: null });
         setError(e.message);
       },
     );
@@ -77,7 +79,7 @@ export function SemrushData({
     }
   }
 
-  const setFiles = (files: DataFileMeta[]) => setStored((s) => ({ files, fill: files.length ? (s?.fill ?? null) : null }));
+  const setFiles = (files: DataFileMeta[]) => setStored((s) => ({ sheet: s?.sheet ?? null, files, fill: files.length ? (s?.fill ?? null) : null }));
 
   const upload = (list: File[]) =>
     work("upload", async () => {
@@ -104,20 +106,33 @@ export function SemrushData({
       setLink("");
     });
 
+  /** Throws, because the panel that asked for it shows the problem. */
+  const sync = async (link?: string) => {
+    setBusy("sync");
+    try {
+      const next = await api<{ files: DataFileMeta[]; sheet: LinkedSheet; changed: number }>(`${url}/sync`, "POST", { url: link, domain: client.domain });
+      setStored((s) => ({ fill: s?.fill ?? null, files: next.files, sheet: next.sheet }));
+      return next.changed;
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const remove = (id: string) => work("upload", async () => setFiles((await api<Stored>(`${url}?file=${id}`, "DELETE")).files));
 
   const fill = () =>
     work("fill", async () => {
       const next = await api<{ fill: SemrushFill; files: DataFileMeta[] }>(`${url}/fill`, "POST", { client, focus, apiKey: claudeKey() });
-      setStored(next);
+      setStored((s) => ({ sheet: s?.sheet ?? null, ...next }));
       onFill?.(next.fill);
     });
 
   if (!stored) return <p className="text-sm" style={muted}>Loading…</p>;
-  const { files, fill: made } = stored;
+  const { files, fill: made, sheet } = stored;
   const changed = made && files.some((f) => f.addedAt > made.updatedAt);
   return (
     <div className="flex flex-col gap-3 text-sm" style={{ color: "var(--text-primary)" }}>
+      <SheetSync sheet={sheet} busy={busy !== null} syncing={busy === "sync"} onSync={sync} />
       {guide ? <SemrushGuide owner={owner} website={guide.website} locations={guide.locations} brandName={client.name} files={files} claudeKey={claudeKey} /> : null}
       <div
         onDragOver={(e) => e.preventDefault()}
@@ -164,7 +179,7 @@ export function SemrushData({
         )}
         <details className="w-full text-xs">
           <summary className="cursor-pointer" style={muted}>
-            Paste a table or use a Google Sheet
+            Paste a table or add one tab of a Google Sheet
           </summary>
           <div className="mt-2 flex flex-col gap-2">
             <textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={4} placeholder="Paste rows with their header" aria-label="Pasted table" className="w-full rounded border p-2 font-mono text-xs" style={{ ...border, background: "var(--surface-1)" }} />
@@ -188,7 +203,7 @@ export function SemrushData({
                   {f.name}
                 </span>
                 <span className="block text-xs" style={muted}>
-                  {[FILE_KIND_LABEL[f.kind], f.sites.length === 1 ? f.sites[0] : f.sites.length ? `${f.sites.length} sites` : null, `${f.rowCount.toLocaleString("en-US")} rows`].filter(Boolean).join(" · ")}
+                  {[f.synced ? "Google Sheet" : null, FILE_KIND_LABEL[f.kind], f.sites.length === 1 ? f.sites[0] : f.sites.length ? `${f.sites.length} sites` : null, `${f.rowCount.toLocaleString("en-US")} rows`].filter(Boolean).join(" · ")}
                 </span>
               </span>
               <button type="button" disabled={busy !== null} onClick={() => void remove(f.id)} aria-label={`Delete ${f.name}`} className="px-1 text-xs hover:underline" style={muted}>
@@ -230,7 +245,7 @@ export function SemrushData({
               <li key={n}>{n}</li>
             ))}
           </ul>
-          {changed ? <p className="mt-1.5 font-medium">You added files after this. Fill again to include them.</p> : null}
+          {changed ? <p className="mt-1.5 font-medium">The files changed after this. Fill again to include them.</p> : null}
           {inReport !== undefined && inReport !== made.updatedAt && onFill ? (
             <button type="button" onClick={() => onFill(made)} className={`${button} mt-2`} style={border}>
               Use in this report

@@ -4,7 +4,7 @@
  */
 
 import { cleanDomain } from "../keywordMatrix";
-import type { FileContent, KeywordRow } from "./types";
+import type { DomainTotals, FileContent, KeywordRow } from "./types";
 
 export const MAX_FILE_ROWS = 20_000;
 const MAX_RAW_ROWS = 2_000;
@@ -77,10 +77,15 @@ export interface ColumnMap {
   traffic: number | null;
   url: number | null;
   domain: number | null;
+  /** In a table with one row per website. */
+  nonBrand?: number | null;
+  ranked?: number | null;
+  top10?: number | null;
+  source?: number | null;
   sites: Array<{ column: number; domain: string }>;
 }
 
-const HEADERS: Record<Exclude<keyof ColumnMap, "sites">, RegExp> = {
+const HEADERS = {
   keyword: /^(keywords?|quer(y|ies)|top queries|search terms?)$/i,
   volume: /^(search volume|volume|vol|sv|avg\.? monthly searches|monthly searches)$/i,
   intent: /^((keyword |search )?intents?)$/i,
@@ -88,6 +93,10 @@ const HEADERS: Record<Exclude<keyof ColumnMap, "sites">, RegExp> = {
   traffic: /^((current )?(organic )?traffic|est\.? traffic|clicks)$/i,
   url: /^((current )?url|landing page|page)$/i,
   domain: /^(domain|competitor|website)$/i,
+  nonBrand: /^non-?brand(ed)? traffic$/i,
+  ranked: /^(organic |ranked )?keywords$/i,
+  top10: /^keywords in top 10$/i,
+  source: /^source$/i,
 };
 const DOMAIN_RE = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/?\*?$/i;
 
@@ -96,14 +105,21 @@ export function mapColumns(header: string[]): ColumnMap {
     const i = header.findIndex((h) => re.test(h));
     return i < 0 ? null : i;
   };
+  const [volume, position, domain, traffic] = [find(HEADERS.volume), find(HEADERS.position), find(HEADERS.domain), find(HEADERS.traffic)];
+  // With a website per row, "Keywords" is how many it ranks for.
+  const perSite = domain !== null && traffic !== null && volume === null && position === null;
   return {
-    keyword: find(HEADERS.keyword),
-    volume: find(HEADERS.volume),
+    keyword: perSite ? null : find(HEADERS.keyword),
+    volume,
     intent: find(HEADERS.intent),
-    position: find(HEADERS.position),
-    traffic: find(HEADERS.traffic),
+    position,
+    traffic,
     url: find(HEADERS.url),
-    domain: find(HEADERS.domain),
+    domain,
+    nonBrand: find(HEADERS.nonBrand),
+    ranked: perSite ? find(HEADERS.ranked) : null,
+    top10: find(HEADERS.top10),
+    source: find(HEADERS.source),
     sites: header.flatMap((h, i) => (DOMAIN_RE.test(h) ? [{ column: i, domain: cleanDomain(h.replace(/\*$/, "")) }] : [])),
   };
 }
@@ -131,15 +147,23 @@ function mainHost(urls: string[]): string | null {
  */
 export function readColumns(table: string[][], map: ColumnMap, clientDomain: string): FileContent | null {
   const [header, ...rows] = table;
-  const cell = (r: string[], i: number | null) => (i === null ? undefined : r[i]);
-  const empty = { tool: toolOf(header), sites: [], keywords: [], competitors: [] };
+  const cell = (r: string[], i: number | null | undefined) => (typeof i === "number" ? r[i] : undefined);
+  const source = rows.map((r) => cell(r, map.source)).find(Boolean)?.slice(0, 300);
+  const empty = { tool: toolOf(header), sites: [], keywords: [], competitors: [], ...(source ? { source } : {}) };
 
   if (map.keyword === null) {
     if (map.domain === null || map.traffic === null) return null;
-    const competitors = rows.flatMap((r) => {
+    const count = (r: string[], i: number | null | undefined) => {
+      const n = toNumber(cell(r, i));
+      return n === null ? undefined : Math.round(n);
+    };
+    const competitors = rows.flatMap((r): DomainTotals[] => {
       const domain = cleanDomain(cell(r, map.domain) ?? "");
-      const traffic = toNumber(cell(r, map.traffic));
-      return domain.includes(".") && traffic !== null ? [{ domain, traffic: Math.round(traffic) }] : [];
+      const traffic = count(r, map.traffic);
+      if (!domain.includes(".") || traffic === undefined) return [];
+      const nonBrand = count(r, map.nonBrand);
+      const [keywords, top10] = [count(r, map.ranked), count(r, map.top10)];
+      return [{ domain, traffic, ...(nonBrand !== undefined && nonBrand <= traffic ? { nonBrand } : {}), ...(keywords !== undefined ? { keywords } : {}), ...(top10 !== undefined ? { top10 } : {}) }];
     });
     return competitors.length ? { ...empty, kind: "competitors", competitors: competitors.slice(0, 200) } : null;
   }
@@ -163,6 +187,11 @@ export function readTable(text: string, clientDomain: string): FileContent {
   const table = parseTable(text);
   if (table.length < 2) throw new TableError("This file has no rows under its header.");
   if (/^\s*</.test(text)) throw new TableError("This is a web page, not a table. Export it as CSV and upload that.");
+  return readRows(table, clientDomain);
+}
+
+/** The same, for rows that are cells already. */
+export function readRows(table: string[][], clientDomain: string): FileContent {
   if (table.length - 1 > MAX_FILE_ROWS) throw new TableError(`This file has ${(table.length - 1).toLocaleString("en-US")} rows; the limit is ${MAX_FILE_ROWS.toLocaleString("en-US")}. In Semrush, filter by volume or position before exporting.`);
   const known = readColumns(table, mapColumns(table[0]), clientDomain);
   if (known) return known;

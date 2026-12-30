@@ -486,7 +486,7 @@ export function ProjectsView({ openaiApiKey, onOpenSettings, onRun }: { openaiAp
           ) : null}
         </Panel>
 
-        <Panel title="Semrush data" subtitle="fills rankings, traffic, topics and the forecast in this project's proposals">
+        <Panel title="Semrush data" subtitle="from a Google Sheet or Semrush files; fills rankings, traffic, topics and the forecast">
           <SemrushData
             key={p.id}
             owner={`project-${p.id}`}
